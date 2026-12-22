@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BookOpen, Plus, Search, Upload } from "lucide-react";
+import { BookOpen, GraduationCap, Plus, Search, Upload } from "lucide-react";
 import { BookFormModal } from "../components/BookFormModal";
 import type { BookRow, ReadingNoteRow, VocabEntryRow } from "../types/models";
 
@@ -49,7 +49,13 @@ export const BooksPage: React.FC<BooksPageProps> = ({
           <h2 className="page-title">我的英文書架</h2>
           <p className="page-subtitle">手機拍下書頁、電腦大螢幕整理重點與查閱單字</p>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {vocab.length > 0 && (
+            <button type="button" className="btn btn-outline" onClick={() => navigate("/review")}>
+              <GraduationCap size={16} />
+              開始單字測驗{stats.dueCount > 0 ? `（${stats.dueCount}）` : ""}
+            </button>
+          )}
           <button type="button" className="btn btn-outline" onClick={() => setShowCreate(true)}>
             <Plus size={16} />
             新增書籍

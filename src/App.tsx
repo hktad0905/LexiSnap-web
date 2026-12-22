@@ -12,6 +12,7 @@ import {
   softDeleteBookRemote,
   softDeleteNoteRemote,
   softDeleteVocabRemote,
+  submitReviewRemote,
   updateBookRemote,
   updateVocabRemote,
 } from "./lib/syncService";
@@ -19,6 +20,7 @@ import { AuthPage } from "./pages/AuthPage";
 import { BookDetailPage } from "./pages/BookDetailPage";
 import { BooksPage } from "./pages/BooksPage";
 import { NoteDetailPage } from "./pages/NoteDetailPage";
+import { ReviewQuizPage } from "./pages/ReviewQuizPage";
 import { UploadAnalyzePage } from "./pages/UploadAnalyzePage";
 import { VocabPage } from "./pages/VocabPage";
 import type { BookRow, ReadingNoteRow, SuggestedVocab, VocabEntryRow } from "./types/models";
@@ -112,12 +114,14 @@ export const App: React.FC = () => {
 
   const userId = session.user.id;
   const userEmail = session.user.email ?? "已登入帳號";
+  const dueCount = vocab.filter((v) => v.next_review_at <= Date.now()).length;
 
   return (
     <HashRouter>
       {toast && <div className="toast-banner">{toast}</div>}
       <Layout
         userEmail={userEmail}
+        dueCount={dueCount}
         isRefreshing={refreshing}
         onRefresh={() => void refreshAll(false)}
         onSignOut={async () => {
@@ -218,6 +222,26 @@ export const App: React.FC = () => {
                   await softDeleteVocabRemote(syncId);
                   await refreshAll(true);
                   showToast("已刪除單字");
+                }}
+              />
+            }
+          />
+          <Route
+            path="/review"
+            element={
+              <ReviewQuizPage
+                books={books}
+                vocab={vocab}
+                onSubmitReview={async (targetVocab, rating) => {
+                  const { updatedVocab, schedule } = await submitReviewRemote({
+                    userId,
+                    vocab: targetVocab,
+                    rating,
+                  });
+                  setVocab((prev) =>
+                    prev.map((item) => (item.sync_id === updatedVocab.sync_id ? updatedVocab : item))
+                  );
+                  return schedule;
                 }}
               />
             }

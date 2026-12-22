@@ -1,3 +1,4 @@
+import { calculateNextSrs, type ReviewRating, type SrsScheduleResult } from "./quizEngine";
 import { supabase, uploadPageThumbnail } from "./supabase";
 import type {
   BookRow,
@@ -282,4 +283,46 @@ export async function softDeleteVocabRemote(syncId: string): Promise<void> {
     .update({ deleted_at: now, updated_at: now })
     .eq("sync_id", syncId);
   if (error) throw new Error(`刪除單字失敗：${error.message}`);
+}
+
+export async function submitReviewRemote(params: {
+  userId: string;
+  vocab: VocabEntryRow;
+  rating: ReviewRating;
+}): Promise<{ updatedVocab: VocabEntryRow; schedule: SrsScheduleResult }> {
+  const now = Date.now();
+  const schedule = calculateNextSrs(params.vocab, params.rating, now);
+
+  const patch = {
+    ease_factor: schedule.easeFactor,
+    interval_days: schedule.intervalDays,
+    repetitions: schedule.repetitions,
+    next_review_at: schedule.nextReviewAt,
+    last_reviewed_at: now,
+    mastery_state: schedule.masteryState,
+    updated_at: now,
+  };
+
+  const { error: vocabError } = await supabase
+    .from("vocab_entries")
+    .update(patch)
+    .eq("sync_id", params.vocab.sync_id)
+    .eq("user_id", params.userId);
+  if (vocabError) throw new Error(`更新複習進度失敗：${vocabError.message}`);
+
+  const { error: logError } = await supabase.from("review_logs").insert({
+    sync_id: crypto.randomUUID(),
+    user_id: params.userId,
+    vocab_sync_id: params.vocab.sync_id,
+    rating: params.rating,
+    reviewed_at: now,
+    updated_at: now,
+    deleted_at: null,
+  });
+  if (logError) throw new Error(`寫入複習紀錄失敗：${logError.message}`);
+
+  return {
+    updatedVocab: { ...params.vocab, ...patch },
+    schedule,
+  };
 }

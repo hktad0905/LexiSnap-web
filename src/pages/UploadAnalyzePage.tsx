@@ -14,6 +14,7 @@ import { speakEnglish } from "../lib/tts";
 import { normalizeForLookup } from "../lib/wordTokenizer";
 import {
   DIFFICULTY_OPTIONS,
+  formatDifficultyZh,
   type BookRow,
   type PageAnalysisResult,
   type SuggestedVocab,
@@ -576,7 +577,9 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
                         {item.vocab.partOfSpeech}
                       </span>
                     )}
-                    {item.vocab.cefrLevel && <span className="badge badge-cefr">{item.vocab.cefrLevel}</span>}
+                    {item.vocab.cefrLevel && (
+                      <span className="badge badge-cefr">{formatDifficultyZh(item.vocab.cefrLevel)}</span>
+                    )}
                     {item.fromTap && <span className="badge badge-new">手動追加</span>}
                     {item.vocab.phonetic && (
                       <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>

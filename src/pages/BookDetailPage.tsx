@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Edit3, Star, Trash2, Upload, Volume2 } from "lucide-react";
+import { ArrowLeft, Edit3, GraduationCap, Star, Trash2, Upload, Volume2 } from "lucide-react";
 import { BookFormModal } from "../components/BookFormModal";
 import { decodeKeyPoints } from "../lib/syncService";
 import { speakEnglish } from "../lib/tts";
 import {
+  formatDifficultyZh,
   MASTERY_LABELS,
   type BookRow,
   type ReadingNoteRow,
@@ -72,6 +73,15 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {bookVocab.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => navigate(`/review?bookId=${book.sync_id}`)}
+            >
+              <GraduationCap size={16} /> 測驗本書單字
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary"
@@ -207,7 +217,7 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
                     {v.part_of_speech}
                   </span>
                 )}
-                {v.cefr_level && <span className="badge badge-cefr">{v.cefr_level}</span>}
+                {v.cefr_level && <span className="badge badge-cefr">{formatDifficultyZh(v.cefr_level)}</span>}
                 <span
                   className={`badge ${
                     v.mastery_state === "MASTERED"

@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import {
   BookOpen,
   BookMarked,
+  GraduationCap,
   LogOut,
   Moon,
   RefreshCw,
@@ -14,6 +15,7 @@ import { getTtsConfig, setTtsConfig, speakEnglish, type TtsAccent } from "../lib
 
 interface LayoutProps {
   userEmail: string;
+  dueCount: number;
   isRefreshing: boolean;
   onRefresh: () => void;
   onSignOut: () => void;
@@ -22,6 +24,7 @@ interface LayoutProps {
 
 export const Layout: React.FC<LayoutProps> = ({
   userEmail,
+  dueCount,
   isRefreshing,
   onRefresh,
   onSignOut,
@@ -72,6 +75,14 @@ export const Layout: React.FC<LayoutProps> = ({
           >
             <BookMarked size={18} />
             全域單字庫
+          </NavLink>
+          <NavLink
+            to="/review"
+            className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+          >
+            <GraduationCap size={18} />
+            <span style={{ flex: 1 }}>單字測驗</span>
+            {dueCount > 0 && <span className="badge badge-cefr">{dueCount}</span>}
           </NavLink>
           <NavLink
             to="/upload"
@@ -181,6 +192,9 @@ export const Layout: React.FC<LayoutProps> = ({
           </NavLink>
           <NavLink to="/vocab" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
             字庫
+          </NavLink>
+          <NavLink to="/review" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
+            測驗{dueCount > 0 ? `(${dueCount})` : ""}
           </NavLink>
           <NavLink to="/upload" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
             AI 辨識

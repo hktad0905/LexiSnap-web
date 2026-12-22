@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { BookmarkCheck, Volume2, X } from "lucide-react";
 import { speakEnglish } from "../lib/tts";
-import type { SuggestedVocab } from "../types/models";
+import { formatDifficultyZh, type SuggestedVocab } from "../types/models";
 
 export interface WebLookupState {
   queriedWord: string;
@@ -47,7 +47,7 @@ export const WordLookupDrawer: React.FC<WordLookupDrawerProps> = ({
             <div className="badge-row">
               <strong style={{ fontSize: "1.25rem" }}>{displayWord}</strong>
               {state.result?.cefrLevel && (
-                <span className="badge badge-cefr">{state.result.cefrLevel.toUpperCase()}</span>
+                <span className="badge badge-cefr">{formatDifficultyZh(state.result.cefrLevel)}</span>
               )}
               {state.isAlreadySaved && <span className="badge badge-mastered">已收錄</span>}
               {!state.isAlreadySaved && state.isFromCache && !state.isLoading && (

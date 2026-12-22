@@ -8,10 +8,30 @@ export const DIFFICULTY_OPTIONS: Array<{
   description: string;
 }> = [
   { value: "ALL_USEFUL", label: "所有實用字彙", description: "不限程度，挑出最核心的單字與片語" },
-  { value: "B1_PLUS", label: "中級以上（CEFR B1+）", description: "略過基礎常見字，專注實用字彙（推薦）" },
-  { value: "B2_PLUS", label: "中高級以上（CEFR B2+）", description: "原文書常見的精準詞彙與道地表達" },
-  { value: "C1_PLUS", label: "高階學術／文學（CEFR C1+）", description: "僅挑選高階生難字詞與精鍊詞彙" },
+  { value: "B1_PLUS", label: "中級以上（日常進階・推薦）", description: "略過基礎常見字，專注實用字彙" },
+  { value: "B2_PLUS", label: "中高級以上（原文書進階）", description: "原文書常見的精準詞彙與道地表達" },
+  { value: "C1_PLUS", label: "高級以上（學術／文學進階）", description: "僅挑選高階生難字詞與精鍊詞彙" },
 ];
+
+const DIFFICULTY_LABEL_MAP: Record<string, string> = {
+  A1: "入門",
+  A2: "初級",
+  B1: "中級",
+  B2: "中高級",
+  C1: "高級",
+  C2: "精通",
+};
+
+export function formatDifficultyZh(rawLevel: string | null | undefined): string {
+  const cleaned = (rawLevel ?? "").trim();
+  if (!cleaned) return "";
+  const upper = cleaned.toUpperCase();
+  const match = upper.match(/\b(A1|A2|B1|B2|C1|C2)\b/) ?? upper.match(/(A1|A2|B1|B2|C1|C2)/);
+  if (match && DIFFICULTY_LABEL_MAP[match[1]]) {
+    return DIFFICULTY_LABEL_MAP[match[1]];
+  }
+  return cleaned;
+}
 
 export const MASTERY_LABELS: Record<MasteryState, string> = {
   NEW: "新單字",

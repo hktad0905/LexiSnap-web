@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Edit3, Search, Star, Trash2, Volume2 } from "lucide-react";
 import { speakEnglish } from "../lib/tts";
-import { MASTERY_LABELS, type BookRow, type VocabEntryRow } from "../types/models";
+import { formatDifficultyZh, MASTERY_LABELS, type BookRow, type VocabEntryRow } from "../types/models";
 
 type FilterKind = "ALL" | "STARRED" | "NEW" | "LEARNING" | "MASTERED";
 
@@ -161,7 +161,7 @@ export const VocabPage: React.FC<VocabPageProps> = ({
                 {v.part_of_speech && (
                   <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>{v.part_of_speech}</span>
                 )}
-                {v.cefr_level && <span className="badge badge-cefr">{v.cefr_level}</span>}
+                {v.cefr_level && <span className="badge badge-cefr">{formatDifficultyZh(v.cefr_level)}</span>}
                 <span
                   className={`badge ${
                     v.mastery_state === "MASTERED"
