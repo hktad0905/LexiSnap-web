@@ -8,6 +8,10 @@ import type {
 
 const wordLookupCache = new Map<string, SuggestedVocab>();
 
+export function clearWebLookupCache(): void {
+  wordLookupCache.clear();
+}
+
 function buildCacheKey(word: string, sentence: string): string {
   return `${normalizeForLookup(word)}|${sentence.trim().replace(/\s+/g, " ").toLowerCase()}`;
 }

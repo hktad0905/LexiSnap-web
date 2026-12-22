@@ -31,21 +31,24 @@ export function decodePhrases(jsonStr: string): PhraseNote[] {
   }
 }
 
-export async function fetchLibrary(): Promise<LibrarySnapshot> {
+export async function fetchLibrary(userId: string): Promise<LibrarySnapshot> {
   const [booksRes, notesRes, vocabRes] = await Promise.all([
     supabase
       .from("books")
       .select("*")
+      .eq("user_id", userId)
       .is("deleted_at", null)
       .order("updated_at", { ascending: false }),
     supabase
       .from("reading_notes")
       .select("*")
+      .eq("user_id", userId)
       .is("deleted_at", null)
       .order("created_at", { ascending: false }),
     supabase
       .from("vocab_entries")
       .select("*")
+      .eq("user_id", userId)
       .is("deleted_at", null)
       .order("created_at", { ascending: false }),
   ]);

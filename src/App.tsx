@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { Layout } from "./components/Layout";
-import { supabase } from "./lib/supabase";
+import { clearWebLookupCache } from "./lib/aiClient";
+import { clearSignedUrlCache, supabase } from "./lib/supabase";
 import {
   addSingleVocabRemote,
   createBookRemote,
@@ -30,6 +31,15 @@ export const App: React.FC = () => {
   const [vocab, setVocab] = useState<VocabEntryRow[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
+
+  const clearAccountStateAndCaches = useCallback(() => {
+    setBooks([]);
+    setNotes([]);
+    setVocab([]);
+    clearSignedUrlCache();
+    clearWebLookupCache();
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -39,18 +49,26 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshAll = useCallback(
-    async (silent = false) => {
+    async (silent = false, targetUserId?: string) => {
+      const uid = targetUserId ?? activeUserIdRef.current;
+      if (!uid) return;
       setRefreshing(true);
       try {
-        const snapshot = await fetchLibrary();
+        const snapshot = await fetchLibrary(uid);
+        // 防止在非同步查詢期間切換帳號或登出導致舊帳號資料覆蓋畫面
+        if (activeUserIdRef.current !== uid) return;
         setBooks(snapshot.books);
         setNotes(snapshot.notes);
         setVocab(snapshot.vocab);
         if (!silent) showToast("已同步雲端最新資料");
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "同步雲端資料失敗");
+        if (activeUserIdRef.current === uid) {
+          showToast(err instanceof Error ? err.message : "同步雲端資料失敗");
+        }
       } finally {
-        setRefreshing(false);
+        if (activeUserIdRef.current === uid) {
+          setRefreshing(false);
+        }
       }
     },
     [showToast]
@@ -70,14 +88,15 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (session) {
-      void refreshAll(true);
-    } else {
-      setBooks([]);
-      setNotes([]);
-      setVocab([]);
+    const nextUserId = session?.user.id ?? null;
+    if (activeUserIdRef.current !== nextUserId) {
+      clearAccountStateAndCaches();
+      activeUserIdRef.current = nextUserId;
     }
-  }, [session, refreshAll]);
+    if (nextUserId) {
+      void refreshAll(true, nextUserId);
+    }
+  }, [session, refreshAll, clearAccountStateAndCaches]);
 
   if (!authReady) {
     return (
@@ -102,6 +121,8 @@ export const App: React.FC = () => {
         isRefreshing={refreshing}
         onRefresh={() => void refreshAll(false)}
         onSignOut={async () => {
+          activeUserIdRef.current = null;
+          clearAccountStateAndCaches();
           await supabase.auth.signOut();
         }}
       >

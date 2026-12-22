@@ -20,6 +20,10 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 
 const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 
+export function clearSignedUrlCache(): void {
+  signedUrlCache.clear();
+}
+
 export async function getPageImageSignedUrl(remotePath: string): Promise<string | null> {
   const cleaned = remotePath.trim().replace(/^\/+/, "");
   if (!cleaned) return null;
