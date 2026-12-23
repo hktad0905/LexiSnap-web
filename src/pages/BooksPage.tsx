@@ -62,7 +62,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
           </button>
           <button type="button" className="btn btn-primary" onClick={() => navigate("/upload")}>
             <Upload size={16} />
-            上傳／貼上書頁 AI 辨識
+            上傳圖片／PDF 辨識
           </button>
         </div>
       </div>

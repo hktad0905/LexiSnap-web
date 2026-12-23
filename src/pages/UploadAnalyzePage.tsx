@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Check, ClipboardPaste, Plus, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardPaste,
+  FileText,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+  Volume2,
+} from "lucide-react";
 import { BookFormModal } from "../components/BookFormModal";
 import { ClickableText } from "../components/ClickableText";
 import { WordLookupDrawer, type WebLookupState } from "../components/WordLookupDrawer";
@@ -10,6 +21,7 @@ import {
   lookupWordViaProxy,
 } from "../lib/aiClient";
 import { compressBookImageFile, type CompressedBookImage } from "../lib/imageCompressor";
+import { isPdfFile, loadPdfDocument, type LoadedPdfHandle } from "../lib/pdfRenderer";
 import { speakEnglish } from "../lib/tts";
 import { normalizeForLookup } from "../lib/wordTokenizer";
 import {
@@ -71,6 +83,10 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
   const [difficulty, setDifficulty] = useState<TargetDifficulty>("B1_PLUS");
   const [isDragging, setIsDragging] = useState(false);
   const [compressed, setCompressed] = useState<CompressedBookImage | null>(null);
+  const [pdfHandle, setPdfHandle] = useState<LoadedPdfHandle | null>(null);
+  const [pdfPageNumber, setPdfPageNumber] = useState(1);
+  const [pdfPageInput, setPdfPageInput] = useState("1");
+  const [isRenderingPdf, setIsRenderingPdf] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -88,9 +104,64 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
     }
   }, [books, selectedBookId]);
 
-  const handleImageFile = async (blob: Blob) => {
+  useEffect(() => {
+    return () => {
+      if (pdfHandle) {
+        void pdfHandle.destroy();
+      }
+    };
+  }, [pdfHandle]);
+
+  const renderPdfPage = async (handle: LoadedPdfHandle, targetPage: number) => {
+    const safePage = Math.min(Math.max(1, Math.round(targetPage)), handle.pageCount);
+    setIsRenderingPdf(true);
+    setErrorMsg(null);
+    setPdfPageNumber(safePage);
+    setPdfPageInput(String(safePage));
+    try {
+      const processed = await handle.renderPage(safePage);
+      setCompressed(processed);
+      setPageLabel(`p. ${safePage}`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : `無法渲染 PDF 第 ${safePage} 頁`);
+    } finally {
+      setIsRenderingPdf(false);
+    }
+  };
+
+  const handleSelectedFile = async (blob: Blob) => {
     setErrorMsg(null);
     setAnalysis(null);
+    if (isPdfFile(blob)) {
+      setIsRenderingPdf(true);
+      try {
+        if (pdfHandle) {
+          await pdfHandle.destroy();
+        }
+        const pdfFile =
+          blob instanceof File
+            ? blob
+            : new File([blob], "document.pdf", { type: "application/pdf" });
+        const loaded = await loadPdfDocument(pdfFile);
+        setPdfHandle(loaded);
+        await renderPdfPage(loaded, 1);
+      } catch (err) {
+        setPdfHandle(null);
+        setCompressed(null);
+        setIsRenderingPdf(false);
+        setErrorMsg(
+          err instanceof Error
+            ? `無法開啟 PDF 檔案：${err.message}`
+            : "無法開啟 PDF 檔案，請確認檔案未加密或未損毀。"
+        );
+      }
+      return;
+    }
+
+    if (pdfHandle) {
+      void pdfHandle.destroy();
+      setPdfHandle(null);
+    }
     try {
       const processed = await compressBookImageFile(blob, null);
       setCompressed(processed);
@@ -109,7 +180,7 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
           const blob = item.getAsFile();
           if (blob) {
             e.preventDefault();
-            void handleImageFile(blob);
+            void handleSelectedFile(blob);
             return;
           }
         }
@@ -117,7 +188,8 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdfHandle]);
 
   const highlightedWords = useMemo(() => {
     const set = new Set<string>();
@@ -259,9 +331,9 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
     <div>
       <div className="page-header">
         <div>
-          <h2 className="page-title">上傳書頁圖片／截圖 AI 辨識</h2>
+          <h2 className="page-title">上傳書頁圖片／PDF／截圖 AI 辨識</h2>
           <p className="page-subtitle">
-            支援拖放照片、選取檔案，或直接按 <strong>Ctrl + V</strong> 貼上螢幕截圖（透過雲端代理安全呼叫 Gemini）
+            支援拖放照片、<strong>PDF 檔案（自由切換頁碼）</strong>，或直接按 <strong>Ctrl + V</strong> 貼上螢幕截圖
           </p>
         </div>
       </div>
@@ -294,49 +366,152 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
               e.preventDefault();
               setIsDragging(false);
               const file = e.dataTransfer.files?.[0];
-              if (file) void handleImageFile(file);
+              if (file) void handleSelectedFile(file);
             }}
           >
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,application/pdf,.pdf"
               style={{ display: "none" }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void handleImageFile(file);
+                if (file) void handleSelectedFile(file);
+                e.target.value = "";
               }}
             />
-            {compressed ? (
+            {isRenderingPdf ? (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: "24px 0" }}>
+                <div className="spinner" />
+                <span>正在渲染 PDF 第 {pdfPageNumber} 頁...</span>
+              </div>
+            ) : compressed ? (
               <div>
                 <img
                   src={compressed.previewDataUrl}
                   alt="待辨識書頁預覽"
                   style={{
                     maxWidth: "100%",
-                    maxHeight: 360,
+                    maxHeight: 400,
                     borderRadius: 12,
                     display: "block",
                     margin: "0 auto 12px",
+                    background: "#fff",
                   }}
                 />
                 <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
-                  點擊更換圖片，或直接按 Ctrl+V 貼上新截圖
+                  點擊更換圖片或 PDF，或直接按 Ctrl+V 貼上新截圖
                 </span>
               </div>
             ) : (
               <div>
-                <div style={{ display: "flex", justifyContent: "center", gap: 12, color: "var(--primary)" }}>
+                <div style={{ display: "flex", justifyContent: "center", gap: 14, color: "var(--primary)" }}>
                   <Upload size={34} />
+                  <FileText size={34} />
                   <ClipboardPaste size={34} />
                 </div>
-                <h3 style={{ margin: "12px 0 6px" }}>拖拉英文書頁照片至此、點擊選檔，或按 Ctrl+V 貼上截圖</h3>
+                <h3 style={{ margin: "12px 0 6px" }}>
+                  拖拉英文書頁照片或 PDF 至此、點擊選檔，或按 Ctrl+V 貼上截圖
+                </h3>
                 <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
-                  系統會自動壓縮至最佳解析度並透過雲端安全代理進行重點整理與單字萃取
+                  支援多頁 PDF 電子書／論文／講義（瀏覽器本機解析，不需上傳整份檔案），自動整理重點與單字
                 </p>
               </div>
             )}
           </div>
+
+          {pdfHandle && (
+            <div className="card" style={{ display: "grid", gap: 12 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <FileText size={18} color="var(--primary)" />
+                  <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {pdfHandle.fileName}
+                  </strong>
+                  <span className="badge badge-mastered">共 {pdfHandle.pageCount} 頁</span>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={pdfPageNumber <= 1 || isRenderingPdf}
+                    onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber - 1)}
+                  >
+                    <ChevronLeft size={16} /> 上一頁
+                  </button>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const parsed = Number.parseInt(pdfPageInput, 10);
+                      if (!Number.isNaN(parsed)) {
+                        void renderPdfPage(pdfHandle, parsed);
+                      }
+                    }}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={pdfHandle.pageCount}
+                      className="input"
+                      value={pdfPageInput}
+                      onChange={(e) => setPdfPageInput(e.target.value)}
+                      style={{ width: 74, textAlign: "center", padding: "7px 8px" }}
+                    />
+                    <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
+                      / {pdfHandle.pageCount}
+                    </span>
+                    <button
+                      type="submit"
+                      className="btn btn-outline"
+                      disabled={isRenderingPdf}
+                      style={{ padding: "7px 11px" }}
+                    >
+                      跳頁
+                    </button>
+                  </form>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={pdfPageNumber >= pdfHandle.pageCount || isRenderingPdf}
+                    onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber + 1)}
+                  >
+                    下一頁 <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {pdfHandle.pageCount > 2 && (
+                <input
+                  type="range"
+                  min={1}
+                  max={pdfHandle.pageCount}
+                  value={pdfPageNumber}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setPdfPageNumber(next);
+                    setPdfPageInput(String(next));
+                  }}
+                  onMouseUp={(e) =>
+                    void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
+                  }
+                  onTouchEnd={(e) =>
+                    void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
+                  }
+                  style={{ width: "100%" }}
+                />
+              )}
+            </div>
+          )}
 
           <div className="card" style={{ display: "grid", gap: 14 }}>
             <div style={{ fontWeight: 700 }}>歸檔與辨識設定</div>
@@ -400,7 +575,7 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!compressed || isAnalyzing}
+              disabled={!compressed || isAnalyzing || isRenderingPdf}
               onClick={handleStartAnalyze}
               style={{ padding: "12px 18px" }}
             >
@@ -450,7 +625,7 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
                 className="btn btn-outline"
                 onClick={() => setAnalysis(null)}
               >
-                重新選擇圖片
+                {pdfHandle ? "回 PDF 切換他頁" : "重新選擇圖片／PDF"}
               </button>
               <button
                 type="button"

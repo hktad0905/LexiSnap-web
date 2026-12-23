@@ -89,7 +89,7 @@ export const Layout: React.FC<LayoutProps> = ({
             className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
           >
             <Upload size={18} />
-            上傳／貼上截圖辨識
+            上傳圖片／PDF 辨識
           </NavLink>
         </nav>
 
