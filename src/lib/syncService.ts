@@ -32,6 +32,38 @@ export function decodePhrases(jsonStr: string): PhraseNote[] {
   }
 }
 
+export async function fetchLatestRemoteUpdatedAt(userId: string): Promise<number> {
+  const [bookRes, noteRes, vocabRes] = await Promise.all([
+    supabase
+      .from("books")
+      .select("updated_at")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(1),
+    supabase
+      .from("reading_notes")
+      .select("updated_at")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(1),
+    supabase
+      .from("vocab_entries")
+      .select("updated_at")
+      .eq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(1),
+  ]);
+
+  if (bookRes.error || noteRes.error || vocabRes.error) {
+    return 0;
+  }
+
+  const maxBook = Number(bookRes.data?.[0]?.updated_at ?? 0);
+  const maxNote = Number(noteRes.data?.[0]?.updated_at ?? 0);
+  const maxVocab = Number(vocabRes.data?.[0]?.updated_at ?? 0);
+  return Math.max(0, maxBook, maxNote, maxVocab);
+}
+
 export async function fetchLibrary(userId: string): Promise<LibrarySnapshot> {
   const [booksRes, notesRes, vocabRes] = await Promise.all([
     supabase

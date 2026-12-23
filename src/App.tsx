@@ -7,6 +7,7 @@ import { clearSignedUrlCache, supabase } from "./lib/supabase";
 import {
   addSingleVocabRemote,
   createBookRemote,
+  fetchLatestRemoteUpdatedAt,
   fetchLibrary,
   saveAnalyzedNoteAndVocabRemote,
   softDeleteBookRemote,
@@ -34,11 +35,14 @@ export const App: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const lastRemoteUpdatedAtRef = useRef<number>(0);
+  const autoProbeBusyRef = useRef<boolean>(false);
 
   const clearAccountStateAndCaches = useCallback(() => {
     setBooks([]);
     setNotes([]);
     setVocab([]);
+    lastRemoteUpdatedAtRef.current = 0;
     clearSignedUrlCache();
     clearWebLookupCache();
   }, []);
@@ -51,18 +55,36 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshAll = useCallback(
-    async (silent = false, targetUserId?: string) => {
+    async (silent = false, targetUserId?: string, customToast?: string) => {
       const uid = targetUserId ?? activeUserIdRef.current;
       if (!uid) return;
       setRefreshing(true);
       try {
-        const snapshot = await fetchLibrary(uid);
+        const [snapshot, probeTs] = await Promise.all([
+          fetchLibrary(uid),
+          fetchLatestRemoteUpdatedAt(uid),
+        ]);
         // 防止在非同步查詢期間切換帳號或登出導致舊帳號資料覆蓋畫面
         if (activeUserIdRef.current !== uid) return;
         setBooks(snapshot.books);
         setNotes(snapshot.notes);
         setVocab(snapshot.vocab);
-        if (!silent) showToast("已同步雲端最新資料");
+        const snapshotMax = Math.max(
+          0,
+          ...snapshot.books.map((b) => b.updated_at),
+          ...snapshot.notes.map((n) => n.updated_at),
+          ...snapshot.vocab.map((v) => v.updated_at)
+        );
+        lastRemoteUpdatedAtRef.current = Math.max(
+          lastRemoteUpdatedAtRef.current,
+          probeTs,
+          snapshotMax
+        );
+        if (customToast) {
+          showToast(customToast);
+        } else if (!silent) {
+          showToast("已同步雲端最新資料");
+        }
       } catch (err) {
         if (activeUserIdRef.current === uid) {
           showToast(err instanceof Error ? err.message : "同步雲端資料失敗");
@@ -100,6 +122,48 @@ export const App: React.FC = () => {
     }
   }, [session, refreshAll, clearAccountStateAndCaches]);
 
+  // 網頁開啟期間自動偵測手機端新上傳／修改／刪除的資料（每 10 秒＋切回分頁即時檢查）
+  useEffect(() => {
+    const uid = session?.user.id;
+    if (!uid) return;
+
+    const checkForUpdates = async () => {
+      if (document.visibilityState !== "visible") return;
+      if (autoProbeBusyRef.current || activeUserIdRef.current !== uid) return;
+      autoProbeBusyRef.current = true;
+      try {
+        const latest = await fetchLatestRemoteUpdatedAt(uid);
+        if (
+          activeUserIdRef.current === uid &&
+          latest > 0 &&
+          latest > lastRemoteUpdatedAtRef.current
+        ) {
+          await refreshAll(true, uid, "偵測到新資料，已自動完成同步！");
+        }
+      } finally {
+        autoProbeBusyRef.current = false;
+      }
+    };
+
+    const timerId = window.setInterval(() => {
+      void checkForUpdates();
+    }, 10_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void checkForUpdates();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.clearInterval(timerId);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [session?.user.id, refreshAll]);
+
   if (!authReady) {
     return (
       <div className="auth-page">
@@ -127,7 +191,8 @@ export const App: React.FC = () => {
         onSignOut={async () => {
           activeUserIdRef.current = null;
           clearAccountStateAndCaches();
-          await supabase.auth.signOut();
+          // 僅登出本機瀏覽器，不影響同一帳號在 Android 手機上的登入憑證
+          await supabase.auth.signOut({ scope: "local" });
         }}
       >
         <Routes>
