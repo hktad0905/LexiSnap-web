@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   BookOpen,
+  BookOpenCheck,
   BookMarked,
   GraduationCap,
   LogOut,
   Moon,
   RefreshCw,
+  Sigma,
   Sun,
   Upload,
   Volume2,
@@ -16,6 +18,7 @@ import { getTtsConfig, setTtsConfig, speakEnglish, type TtsAccent } from "../lib
 interface LayoutProps {
   userEmail: string;
   dueCount: number;
+  mathDueCount: number;
   isRefreshing: boolean;
   onRefresh: () => void;
   onSignOut: () => void;
@@ -25,16 +28,23 @@ interface LayoutProps {
 export const Layout: React.FC<LayoutProps> = ({
   userEmail,
   dueCount,
+  mathDueCount,
   isRefreshing,
   onRefresh,
   onSignOut,
   children,
 }) => {
+  const location = useLocation();
   const [dark, setDark] = useState<boolean>(
     () => localStorage.getItem("lexisnap_theme") === "dark"
   );
   const [accent, setAccent] = useState<TtsAccent>(() => getTtsConfig().accent);
   const [rate, setRate] = useState<number>(() => getTtsConfig().rate);
+
+  const isMathReviewActive = location.pathname.startsWith("/math/review");
+  const isMathLecturesActive =
+    location.pathname === "/math" ||
+    (location.pathname.startsWith("/math/") && !isMathReviewActive);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
@@ -65,6 +75,7 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
 
         <nav className="nav-list">
+          <div className="nav-section-label">英文閱讀</div>
           <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
             <BookOpen size={18} />
             我的書架
@@ -90,6 +101,24 @@ export const Layout: React.FC<LayoutProps> = ({
           >
             <Upload size={18} />
             上傳圖片／PDF 辨識
+          </NavLink>
+
+          <div className="nav-divider" />
+          <div className="nav-section-label">數學講義與解題</div>
+          <NavLink
+            to="/math"
+            className={() => `nav-link ${isMathLecturesActive ? "active" : ""}`}
+          >
+            <Sigma size={18} />
+            數學講義
+          </NavLink>
+          <NavLink
+            to="/math/review"
+            className={() => `nav-link ${isMathReviewActive ? "active" : ""}`}
+          >
+            <BookOpenCheck size={18} />
+            <span style={{ flex: 1 }}>數學複習</span>
+            {mathDueCount > 0 && <span className="badge badge-cefr">{mathDueCount}</span>}
           </NavLink>
         </nav>
 
@@ -198,6 +227,18 @@ export const Layout: React.FC<LayoutProps> = ({
           </NavLink>
           <NavLink to="/upload" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
             AI 辨識
+          </NavLink>
+          <NavLink
+            to="/math"
+            className={() => `chip ${isMathLecturesActive ? "active" : ""}`}
+          >
+            數學講義
+          </NavLink>
+          <NavLink
+            to="/math/review"
+            className={() => `chip ${isMathReviewActive ? "active" : ""}`}
+          >
+            數學複習{mathDueCount > 0 ? `(${mathDueCount})` : ""}
           </NavLink>
           <button type="button" className="icon-btn" onClick={onRefresh} title="重新同步">
             <RefreshCw size={16} />

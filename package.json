@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",
+    "@types/katex": "^0.16.8",
+    "katex": "^0.19.1",
     "lucide-react": "0.511.0",
     "pdfjs-dist": "^6.5.438",
     "react": "19.1.0",

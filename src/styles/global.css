@@ -1163,3 +1163,327 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Sidebar Navigation Sections ===== */
+.nav-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 4px 12px 2px;
+  text-transform: uppercase;
+}
+
+.nav-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 8px 6px 4px;
+}
+
+.badge-danger-soft {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ===== Math Lecture & KaTeX Study Styling ===== */
+.math-rich-text {
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.math-english-clickable {
+  font-family: var(--font-editorial);
+  font-size: 1.02rem;
+  line-height: 1.9;
+}
+
+.math-clickable-inline {
+  display: inline;
+}
+
+.math-inline {
+  display: inline-block;
+  vertical-align: baseline;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0 2px;
+}
+
+.math-block-scroll {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 10px 14px;
+  margin: 8px 0;
+  border-radius: 12px;
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  text-align: center;
+}
+
+.math-block-scroll .katex-display {
+  margin: 0.25em 0;
+}
+
+[data-theme="dark"] .katex {
+  color: var(--text);
+}
+
+[data-theme="dark"] .katex-error {
+  color: var(--danger) !important;
+}
+
+.math-segment-card {
+  display: grid;
+  gap: 10px;
+  border-left: 4px solid var(--border);
+}
+
+.math-segment-card.kind-definition {
+  border-left-color: #2b4c7e;
+}
+
+.math-segment-card.kind-theorem {
+  border-left-color: var(--primary);
+}
+
+.math-segment-card.kind-proof {
+  border-left-color: #6e3b5e;
+}
+
+.math-segment-card.kind-example {
+  border-left-color: var(--secondary);
+}
+
+.math-segment-card.kind-formula {
+  border-left-color: #3a4f41;
+}
+
+.math-kind-badge {
+  background: var(--surface-variant);
+  color: var(--text);
+}
+
+.math-kind-badge.kind-definition {
+  background: var(--tertiary-soft);
+  color: var(--tertiary-on-soft);
+}
+
+.math-kind-badge.kind-theorem {
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+}
+
+.math-kind-badge.kind-proof {
+  background: #ede1f0;
+  color: #4f2559;
+}
+
+[data-theme="dark"] .math-kind-badge.kind-proof {
+  background: #47284f;
+  color: #f0d7f7;
+}
+
+.math-kind-badge.kind-example {
+  background: var(--secondary-soft);
+  color: var(--secondary-on-soft);
+}
+
+.math-kind-badge.kind-formula {
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+}
+
+.math-statement-box {
+  display: grid;
+  gap: 12px;
+}
+
+.math-en-block {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.math-zh-block {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.math-lang-tag {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  letter-spacing: 0.03em;
+}
+
+.math-formula-card {
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.math-formula-box {
+  margin: 4px 0;
+}
+
+.math-formula-box .math-block-scroll {
+  background: var(--surface);
+  margin: 4px 0;
+}
+
+.math-sub-box {
+  background: var(--surface-variant);
+  border-radius: 12px;
+  padding: 10px 13px;
+}
+
+.math-sub-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.math-pitfall-box {
+  background: var(--secondary-soft);
+  color: var(--secondary-on-soft);
+  border-radius: 12px;
+  padding: 10px 13px;
+  font-size: 0.9rem;
+}
+
+.math-hints-card {
+  background: var(--surface-low);
+}
+
+.math-hint-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.math-step-card {
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.math-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.math-grading-card {
+  border-radius: 14px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-low);
+}
+
+.math-grading-card.verdict-correct {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary-soft) 45%, var(--surface));
+}
+
+.math-grading-card.verdict-incorrect {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 45%, var(--surface));
+}
+
+.math-grading-card.verdict-partial,
+.math-grading-card.verdict-unreadable {
+  border-color: var(--secondary);
+  background: color-mix(in srgb, var(--secondary-soft) 45%, var(--surface));
+}
+
+.math-error-step-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.92rem;
+}
+
+.math-rating-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.math-rating-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 11px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.math-rating-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.math-rating-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.math-rating-btn.tone-danger {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.math-rating-btn.tone-secondary {
+  border-color: var(--secondary);
+  background: var(--secondary-soft);
+  color: var(--secondary-on-soft);
+}
+
+.math-rating-btn.tone-primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.math-rating-btn.tone-soft {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+}
+
+.math-variant-wrapper {
+  border: 1.5px solid var(--secondary);
+  background: color-mix(in srgb, var(--secondary-soft) 22%, var(--surface));
+}
+
+@media (max-width: 720px) {
+  .math-rating-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
