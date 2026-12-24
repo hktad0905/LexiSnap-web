@@ -42,14 +42,9 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
 
   if (!state) return null;
 
-  const isComm = subjectType === "COMM";
   const displayEn = state.result?.termEn || state.queriedTerm;
   const acronym = (state.result?.acronym ?? "").trim();
-  const systemRoleZh = isComm ? (state.result?.systemRoleZh ?? "").trim() : "";
-  const explanationZh = (state.result?.explanationZh ?? "").trim();
-  const exampleFormulaLatex = isComm ? (state.result?.exampleFormulaLatex ?? "").trim() : "";
-  const showSeparateExplanation =
-    explanationZh.length > 0 && explanationZh !== systemRoleZh;
+  const explanationZh = (state.result?.explanationZh ?? "").trim() || (state.result?.systemRoleZh ?? "").trim();
 
   return (
     <>
@@ -149,8 +144,8 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
           >
             <div className="spinner" />
             <span>
-              {isComm
-                ? `正在查詢「${state.queriedTerm}」的定義、系統角色與代表公式...`
+              {subjectType === "COMM"
+                ? `正在查詢「${state.queriedTerm}」的台灣繁體通訊術語釋義...`
                 : `正在查詢「${state.queriedTerm}」的台灣繁體數理釋義...`}
             </span>
           </div>
@@ -163,30 +158,9 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
           </div>
         ) : state.result ? (
           <div className="lookup-scroll">
-            {systemRoleZh && (
-              <div className="comm-role-box">
-                <div className="math-sub-label">系統角色與物理意義</div>
-                <MathText text={systemRoleZh} />
-              </div>
-            )}
-            {showSeparateExplanation && (
+            {explanationZh && (
               <div style={{ fontSize: "0.95rem", lineHeight: 1.7 }}>
                 <MathText text={explanationZh} />
-              </div>
-            )}
-            {exampleFormulaLatex && (
-              <div className="math-formula-box">
-                <div
-                  style={{
-                    fontSize: "0.78rem",
-                    fontWeight: 700,
-                    color: "var(--text-muted)",
-                    marginBottom: 4,
-                  }}
-                >
-                  代表公式／例式
-                </div>
-                <MathText text={exampleFormulaLatex} displayMode="formula-block" />
               </div>
             )}
           </div>

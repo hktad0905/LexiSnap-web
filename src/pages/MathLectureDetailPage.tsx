@@ -42,6 +42,30 @@ interface MathLectureDetailPageProps {
   ) => Promise<void>;
 }
 
+const REDUNDANT_SEGMENT_TITLES = new Set([
+  "標題",
+  "定義",
+  "定理",
+  "證明",
+  "說明",
+  "公式",
+  "例題",
+  "內文",
+  "heading",
+  "definition",
+  "theorem",
+  "proof",
+  "paragraph",
+  "formula",
+  "example",
+]);
+
+function cleanSegmentTitle(raw?: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed || REDUNDANT_SEGMENT_TITLES.has(trimmed.toLowerCase())) return "";
+  return trimmed;
+}
+
 const STOP_WORDS = new Set([
   "the",
   "and",
@@ -378,9 +402,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
 
           {formulas.length > 0 && (
             <div className="card" style={{ display: "grid", gap: 12 }}>
-              <div style={{ fontWeight: 700 }}>
-                {isComm ? `重點公式卡（${formulas.length}）` : `本頁核心公式（${formulas.length}）`}
-              </div>
+              <div style={{ fontWeight: 700 }}>本頁核心公式（{formulas.length}）</div>
               {formulas.map((f, idx) => (
                 <div key={idx} className="math-formula-card">
                   <div className="badge-row" style={{ marginBottom: 6 }}>
@@ -394,18 +416,6 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
                   <div className="math-formula-box">
                     <MathText text={f.formulaLatex} displayMode="formula-block" />
                   </div>
-                  {isComm && f.whenToUseZh && (
-                    <div style={{ fontSize: "0.86rem", marginTop: 6 }}>
-                      <strong>使用時機：</strong>
-                      <MathText text={f.whenToUseZh} />
-                    </div>
-                  )}
-                  {isComm && f.commonPitfallZh && (
-                    <div className="math-pitfall-box" style={{ marginTop: 6 }}>
-                      <strong>易錯點：</strong>
-                      <MathText text={f.commonPitfallZh} />
-                    </div>
-                  )}
                 </div>
               ))}
             </div>
@@ -488,23 +498,14 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           )}
         </div>
 
-        {/* 右欄：逐段中英對照閱讀器 */}
-        <div style={{ display: "grid", gap: 14 }}>
-          <div
-            className="card"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
-          >
+        {/* 右欄：統一單一閱讀區塊（中英對照／純中文／純英文） */}
+        <div className="card lecture-unified-reader">
+          <div className="lecture-reader-header">
             <div>
-              <div style={{ fontWeight: 700 }}>逐段中英對照閱讀</div>
+              <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>講義對照閱讀</div>
               <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
                 {isComm
-                  ? "點擊英文段落任一縮寫或術語立即顯示全稱、系統角色與公式；琥珀底線為本頁術語（秒開 0 Token）"
+                  ? "點擊英文段落任一縮寫或術語立即顯示台灣繁體釋義；琥珀底線為本頁名詞（秒開 0 Token）"
                   : "點擊英文段落任一專有名詞立即顯示台灣繁體數理釋義；琥珀底線為本頁名詞（秒開 0 Token）"}
               </div>
             </div>
@@ -530,45 +531,92 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
 
           {segments.length === 0 ? (
             <div
-              className="card"
               style={{ textAlign: "center", padding: 36, color: "var(--text-muted)" }}
             >
               本頁講義尚未解析出分段內容。
             </div>
           ) : (
-            segments.map((seg, idx) => (
-              <div key={idx} className={`card math-segment-card kind-${seg.kind.toLowerCase()}`}>
-                <div className="badge-row" style={{ marginBottom: 10 }}>
-                  <span className={`badge math-kind-badge kind-${seg.kind.toLowerCase()}`}>
-                    {MATH_SEGMENT_KIND_LABELS[seg.kind] ?? seg.kind}
-                  </span>
-                  {seg.titleZh && <strong style={{ fontSize: "1.02rem" }}>{seg.titleZh}</strong>}
-                  {seg.titleEn && (
-                    <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
-                      {seg.titleEn}
-                    </span>
-                  )}
-                </div>
+            <div className="lecture-reader-body">
+              {segments.map((seg, idx) => {
+                const kind = seg.kind;
+                const cleanTitleZh = cleanSegmentTitle(seg.titleZh);
+                const cleanTitleEn = cleanSegmentTitle(seg.titleEn);
+                const showEn = (viewMode === "bilingual" || viewMode === "en") && Boolean(seg.englishLatex);
+                const showZh = (viewMode === "bilingual" || viewMode === "zh") && Boolean(seg.chineseZhLatex);
 
-                {(viewMode === "bilingual" || viewMode === "en") && seg.englishLatex && (
-                  <div className="math-en-block">
-                    <MathText
-                      text={seg.englishLatex}
-                      clickableEnglish
-                      highlightedWords={highlightedWords}
-                      activeWord={termLookup?.queriedTerm}
-                      onWordClick={handleWordClick}
-                    />
-                  </div>
-                )}
+                if (kind === "HEADING") {
+                  return (
+                    <div key={idx} className="lecture-flow-item is-heading">
+                      {showEn && (
+                        <div className="lecture-flow-heading-en">
+                          <MathText
+                            text={seg.englishLatex}
+                            clickableEnglish
+                            highlightedWords={highlightedWords}
+                            activeWord={termLookup?.queriedTerm}
+                            onWordClick={handleWordClick}
+                          />
+                        </div>
+                      )}
+                      {showZh && (
+                        <div className="lecture-flow-heading-zh">
+                          <MathText text={seg.chineseZhLatex} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
-                {(viewMode === "bilingual" || viewMode === "zh") && seg.chineseZhLatex && (
-                  <div className="math-zh-block">
-                    <MathText text={seg.chineseZhLatex} />
+                const isCallout =
+                  kind === "THEOREM" ||
+                  kind === "PROOF" ||
+                  kind === "EXAMPLE" ||
+                  kind === "FORMULA" ||
+                  (kind === "DEFINITION" && Boolean(cleanTitleZh || cleanTitleEn));
+
+                return (
+                  <div
+                    key={idx}
+                    className={`lecture-flow-item ${isCallout ? `lecture-flow-callout kind-${kind.toLowerCase()}` : ""}`}
+                  >
+                    {isCallout && (
+                      <div className="lecture-callout-title">
+                        <span className={`badge math-kind-badge kind-${kind.toLowerCase()}`}>
+                          {MATH_SEGMENT_KIND_LABELS[kind] ?? kind}
+                        </span>
+                        {cleanTitleZh && (
+                          <strong style={{ fontSize: "0.96rem" }}>{cleanTitleZh}</strong>
+                        )}
+                        {cleanTitleEn &&
+                          cleanTitleEn.toLowerCase() !== cleanTitleZh.toLowerCase() && (
+                            <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                              {cleanTitleEn}
+                            </span>
+                          )}
+                      </div>
+                    )}
+
+                    {showEn && (
+                      <div className="lecture-bilingual-en">
+                        <MathText
+                          text={seg.englishLatex}
+                          clickableEnglish
+                          highlightedWords={highlightedWords}
+                          activeWord={termLookup?.queriedTerm}
+                          onWordClick={handleWordClick}
+                        />
+                      </div>
+                    )}
+
+                    {showZh && (
+                      <div className="lecture-bilingual-zh">
+                        <MathText text={seg.chineseZhLatex} />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ))
+                );
+              })}
+            </div>
           )}
         </div>
       </div>

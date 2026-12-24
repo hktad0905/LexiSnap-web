@@ -34,24 +34,38 @@ export const AuthPage: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
 
-  // 讀取 Google OAuth 回呼若發生錯誤或取消時的提示訊息
+  // 讀取 OAuth 或 Email 驗證回呼若發生錯誤或取消時的提示訊息（兼容 query 與 hash fragment）
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const errDesc = params.get("error_description") || params.get("error");
-    if (errDesc) {
+    const searchParams = new URLSearchParams(window.location.search);
+    const rawHash = window.location.hash.startsWith("#")
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    const isAuthErrorHash =
+      !rawHash.startsWith("/") &&
+      (rawHash.includes("error=") || rawHash.includes("error_description=") || rawHash.includes("error_code="));
+    const hashParams = isAuthErrorHash ? new URLSearchParams(rawHash) : null;
+
+    const errCode = (searchParams.get("error_code") || hashParams?.get("error_code") || "").toLowerCase();
+    const errDesc =
+      searchParams.get("error_description") ||
+      searchParams.get("error") ||
+      hashParams?.get("error_description") ||
+      hashParams?.get("error");
+
+    if (errDesc || errCode) {
       setIsError(true);
-      if (errDesc.toLowerCase().includes("access_denied")) {
-        setMessage("已取消 Google 帳號登入。");
-      } else if (errDesc.toLowerCase().includes("provider is not enabled")) {
+      const lower = (errDesc || "").toLowerCase();
+      if (errCode === "otp_expired" || lower.includes("expired") || lower.includes("invalid or has expired")) {
+        setMessage("驗證連結已過期或已被使用，請直接嘗試登入，或重新註冊取得新的驗證信。");
+      } else if (lower.includes("access_denied")) {
+        setMessage("已取消帳號授權或驗證已失效，請重新嘗試。");
+      } else if (lower.includes("provider is not enabled")) {
         setMessage("雲端尚未啟用 Google 登入，請先至 Supabase 後台開啟 Google Provider。");
       } else {
-        setMessage(`Google 登入失敗：${errDesc}`);
+        setMessage(`帳號驗證失敗：${errDesc || errCode}`);
       }
-      window.history.replaceState(
-        {},
-        document.title,
-        `${window.location.pathname}${window.location.hash}`
-      );
+      const nextHash = isAuthErrorHash ? "" : window.location.hash;
+      window.history.replaceState({}, document.title, `${window.location.pathname}${nextHash}`);
     }
   }, []);
 
@@ -101,9 +115,13 @@ export const AuthPage: React.FC = () => {
         });
         if (error) throw error;
       } else {
+        const emailRedirectTo = `${window.location.origin}${window.location.pathname}`;
         const { data, error } = await supabase.auth.signUp({
           email: cleanedEmail,
           password,
+          options: {
+            emailRedirectTo,
+          },
         });
         if (error) throw error;
         if (!data.session) {

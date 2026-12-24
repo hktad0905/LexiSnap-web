@@ -1,13 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
   FileText,
   Plus,
+  RefreshCw,
   Sparkles,
+  Square,
   Trash2,
   Upload,
   Volume2,
@@ -41,12 +45,23 @@ interface SelectableVocab {
   fromTap?: boolean;
 }
 
+interface BatchBookPageItem {
+  pageNumber: number;
+  compressed: CompressedBookImage | null;
+  analysis?: PageAnalysisResult;
+  error?: string;
+  isRetrying?: boolean;
+}
+
+const MAX_PDF_BATCH_PAGES = 20;
+
 interface UploadAnalyzePageProps {
   userId: string;
   books: BookRow[];
   vocab: VocabEntryRow[];
   onCreateBook: (title: string, author: string, colorHex: string) => Promise<BookRow>;
   onSaved: (bookSyncId: string, noteSyncId: string, addedCount: number) => Promise<void>;
+  onBatchSaved?: (savedPages: number, totalVocab: number) => Promise<void>;
   onSaveRemote: (params: {
     userId: string;
     bookSyncId: string;
@@ -68,12 +83,14 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
   vocab,
   onCreateBook,
   onSaved,
+  onBatchSaved,
   onSaveRemote,
 }) => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lookupSeqRef = useRef(0);
+  const batchAbortRef = useRef(false);
 
   const [selectedBookId, setSelectedBookId] = useState<string>(
     () => searchParams.get("bookId") || books[0]?.sync_id || ""
@@ -86,8 +103,18 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
   const [pdfHandle, setPdfHandle] = useState<LoadedPdfHandle | null>(null);
   const [pdfPageNumber, setPdfPageNumber] = useState(1);
   const [pdfPageInput, setPdfPageInput] = useState("1");
+  const [pdfMode, setPdfMode] = useState<"single" | "range">("single");
+  const [pdfRangeStartInput, setPdfRangeStartInput] = useState("1");
+  const [pdfRangeEndInput, setPdfRangeEndInput] = useState("1");
   const [isRenderingPdf, setIsRenderingPdf] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    current: number;
+    total: number;
+    pageNumber: number;
+  } | null>(null);
+  const [batchResults, setBatchResults] = useState<BatchBookPageItem[]>([]);
+  const [activeBatchPage, setActiveBatchPage] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showCreateBook, setShowCreateBook] = useState(false);
@@ -132,6 +159,8 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
   const handleSelectedFile = async (blob: Blob) => {
     setErrorMsg(null);
     setAnalysis(null);
+    setBatchResults([]);
+    setActiveBatchPage(null);
     if (isPdfFile(blob)) {
       setIsRenderingPdf(true);
       try {
@@ -144,6 +173,9 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
             : new File([blob], "document.pdf", { type: "application/pdf" });
         const loaded = await loadPdfDocument(pdfFile);
         setPdfHandle(loaded);
+        setPdfMode("single");
+        setPdfRangeStartInput("1");
+        setPdfRangeEndInput(String(Math.min(loaded.pageCount, 3)));
         await renderPdfPage(loaded, 1);
       } catch (err) {
         setPdfHandle(null);
@@ -161,6 +193,7 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
     if (pdfHandle) {
       void pdfHandle.destroy();
       setPdfHandle(null);
+      setPdfMode("single");
     }
     try {
       const processed = await compressBookImageFile(blob, null);
@@ -325,7 +358,159 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
     }
   };
 
+  const parsedRangeStart = Number.parseInt(pdfRangeStartInput, 10);
+  const parsedRangeEnd = Number.parseInt(pdfRangeEndInput, 10);
+  const pdfMaxPage = pdfHandle?.pageCount ?? 1;
+  const isRangeOrderValid =
+    !Number.isNaN(parsedRangeStart) &&
+    !Number.isNaN(parsedRangeEnd) &&
+    parsedRangeStart >= 1 &&
+    parsedRangeEnd <= pdfMaxPage &&
+    parsedRangeStart <= parsedRangeEnd;
+  const pdfRangeCount = isRangeOrderValid ? parsedRangeEnd - parsedRangeStart + 1 : 0;
+  const isRangeValid = isRangeOrderValid && pdfRangeCount <= MAX_PDF_BATCH_PAGES;
+
+  const handleStartBatchAnalyze = async () => {
+    if (!pdfHandle || !isRangeValid || isAnalyzing) return;
+    batchAbortRef.current = false;
+    setIsAnalyzing(true);
+    setErrorMsg(null);
+    setBatchResults([]);
+    setActiveBatchPage(null);
+
+    const bookTitle = books.find((b) => b.sync_id === selectedBookId)?.title;
+    const collected: BatchBookPageItem[] = [];
+    const total = parsedRangeEnd - parsedRangeStart + 1;
+
+    try {
+      for (let i = 0; i < total; i++) {
+        if (batchAbortRef.current) break;
+        const pageNum = parsedRangeStart + i;
+        setBatchProgress({ current: i + 1, total, pageNumber: pageNum });
+        let rendered: CompressedBookImage | null = null;
+        try {
+          rendered = await pdfHandle.renderPage(pageNum);
+          if (batchAbortRef.current) break;
+          const result = await analyzeBookPageViaProxy({
+            imageBase64Jpeg: rendered.aiBase64Jpeg,
+            targetDifficulty: difficulty,
+            bookTitleHint: bookTitle,
+          });
+          collected.push({ pageNumber: pageNum, compressed: rendered, analysis: result });
+        } catch (err) {
+          collected.push({
+            pageNumber: pageNum,
+            compressed: rendered,
+            error: err instanceof Error ? err.message : `第 ${pageNum} 頁解析失敗`,
+          });
+        }
+        setBatchResults([...collected]);
+        if (i === 0) setActiveBatchPage(pageNum);
+      }
+    } finally {
+      setBatchProgress(null);
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleRetryBatchPage = async (pageNum: number) => {
+    if (!pdfHandle) return;
+    const bookTitle = books.find((b) => b.sync_id === selectedBookId)?.title;
+    setBatchResults((prev) =>
+      prev.map((item) =>
+        item.pageNumber === pageNum ? { ...item, isRetrying: true, error: undefined } : item
+      )
+    );
+    try {
+      const rendered = await pdfHandle.renderPage(pageNum);
+      const result = await analyzeBookPageViaProxy({
+        imageBase64Jpeg: rendered.aiBase64Jpeg,
+        targetDifficulty: difficulty,
+        bookTitleHint: bookTitle,
+      });
+      setBatchResults((prev) =>
+        prev.map((item) =>
+          item.pageNumber === pageNum
+            ? { pageNumber: pageNum, compressed: rendered, analysis: result, isRetrying: false }
+            : item
+        )
+      );
+    } catch (err) {
+      setBatchResults((prev) =>
+        prev.map((item) =>
+          item.pageNumber === pageNum
+            ? {
+                ...item,
+                isRetrying: false,
+                error: err instanceof Error ? err.message : `第 ${pageNum} 頁重試失敗`,
+              }
+            : item
+        )
+      );
+    }
+  };
+
+  const handleSaveBatch = async () => {
+    const validItems = batchResults.filter((item) => item.analysis);
+    if (validItems.length === 0 || isSaving) return;
+    setIsSaving(true);
+    setErrorMsg(null);
+    try {
+      let targetBookId = selectedBookId;
+      if (!targetBookId) {
+        const created = await onCreateBook("未分類英文書", "", "#1E5245");
+        targetBookId = created.sync_id;
+        setSelectedBookId(targetBookId);
+      }
+
+      const existingWords = new Set(
+        vocab
+          .filter((v) => v.book_sync_id === targetBookId)
+          .map((v) => v.word.toLowerCase())
+      );
+
+      let lastNoteSyncId = "";
+      let totalAdded = 0;
+
+      for (const item of validItems) {
+        const pageAnalysis = item.analysis!;
+        const selectedVocab = pageAnalysis.suggestedVocabulary ?? [];
+        const res = await onSaveRemote({
+          userId,
+          bookSyncId: targetBookId,
+          chapter,
+          pageLabel: `p. ${item.pageNumber}`,
+          thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
+          extractedText: pageAnalysis.extractedText,
+          summaryZh: pageAnalysis.pageSummaryZh,
+          keyTakeaways: pageAnalysis.keyTakeaways,
+          phrases: pageAnalysis.grammarAndPhrases,
+          selectedVocab,
+          existingWordsInBook: existingWords,
+        });
+        selectedVocab.forEach((v) => existingWords.add(v.word.toLowerCase()));
+        lastNoteSyncId = res.noteSyncId;
+        totalAdded += res.addedCount;
+      }
+
+      if (onBatchSaved) {
+        await onBatchSaved(validItems.length, totalAdded);
+      } else {
+        await onSaved(targetBookId, lastNoteSyncId, totalAdded);
+      }
+      navigate(`/books/${targetBookId}`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "批次儲存失敗，請稍後重試。");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const selectedCount = vocabItems.filter((i) => i.selected).length;
+  const batchSuccessCount = batchResults.filter((i) => i.analysis).length;
+  const activeBatchItem =
+    batchResults.find((i) => i.pageNumber === activeBatchPage) ?? batchResults[0] ?? null;
+  const isInBatchReview = !analysis && batchResults.length > 0 && !batchProgress;
 
   return (
     <div>
@@ -352,7 +537,109 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
         </div>
       )}
 
-      {!analysis ? (
+      {isInBatchReview ? (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div
+            className="card"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
+                PDF 批次範圍解析結果（成功 {batchSuccessCount} / {batchResults.length} 頁）
+              </div>
+              <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                點擊頁碼預覽各頁重點摘要與推薦單字，確認後即可一鍵儲存全部頁面
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={isSaving}
+                onClick={() => {
+                  setBatchResults([]);
+                  setActiveBatchPage(null);
+                }}
+              >
+                回 PDF 重選範圍
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isSaving || batchSuccessCount === 0}
+                onClick={() => void handleSaveBatch()}
+              >
+                <Check size={16} />
+                {isSaving ? "批次儲存同步中..." : `一鍵儲存全部 ${batchSuccessCount} 頁`}
+              </button>
+            </div>
+          </div>
+
+          <div className="card" style={{ display: "grid", gap: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>選擇要檢視的頁碼</div>
+            <div className="batch-page-pills">
+              {batchResults.map((item) => (
+                <button
+                  key={item.pageNumber}
+                  type="button"
+                  className={`batch-page-pill ${activeBatchItem?.pageNumber === item.pageNumber ? "active" : ""} ${item.error ? "has-error" : ""}`}
+                  onClick={() => setActiveBatchPage(item.pageNumber)}
+                >
+                  {item.error ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
+                  p. {item.pageNumber}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeBatchItem &&
+            (activeBatchItem.error ? (
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ color: "var(--danger)", fontWeight: 700 }}>
+                  第 {activeBatchItem.pageNumber} 頁辨識失敗：{activeBatchItem.error}
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={activeBatchItem.isRetrying}
+                    onClick={() => void handleRetryBatchPage(activeBatchItem.pageNumber)}
+                  >
+                    <RefreshCw size={15} />
+                    {activeBatchItem.isRetrying
+                      ? `正在重試第 ${activeBatchItem.pageNumber} 頁...`
+                      : `重試第 ${activeBatchItem.pageNumber} 頁`}
+                  </button>
+                </div>
+              </div>
+            ) : activeBatchItem.analysis ? (
+              <div style={{ display: "grid", gap: 14 }}>
+                <div className="card" style={{ display: "grid", gap: 8 }}>
+                  <div className="badge-row">
+                    <span className="badge badge-mastered">p. {activeBatchItem.pageNumber}</span>
+                    <span className="badge badge-new">
+                      推薦 {activeBatchItem.analysis.suggestedVocabulary.length} 個單字
+                    </span>
+                  </div>
+                  <div style={{ fontWeight: 700 }}>本頁重點摘要</div>
+                  <div style={{ whiteSpace: "pre-wrap" }}>{activeBatchItem.analysis.pageSummaryZh}</div>
+                </div>
+                {activeBatchItem.analysis.extractedText && (
+                  <div className="card">
+                    <div style={{ fontWeight: 700, marginBottom: 8 }}>英文原文</div>
+                    <div className="english-passage">{activeBatchItem.analysis.extractedText}</div>
+                  </div>
+                )}
+              </div>
+            ) : null)}
+        </div>
+      ) : !analysis ? (
         <div style={{ display: "grid", gap: 18 }}>
           <div
             className={`dropzone ${isDragging ? "dragging" : ""}`}
@@ -422,15 +709,7 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
 
           {pdfHandle && (
             <div className="card" style={{ display: "grid", gap: 12 }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  flexWrap: "wrap",
-                }}
-              >
+              <div className="pdf-mode-bar">
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                   <FileText size={18} color="var(--primary)" />
                   <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -439,76 +718,180 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
                   <span className="badge badge-mastered">共 {pdfHandle.pageCount} 頁</span>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    disabled={pdfPageNumber <= 1 || isRenderingPdf}
-                    onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber - 1)}
-                  >
-                    <ChevronLeft size={16} /> 上一頁
-                  </button>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const parsed = Number.parseInt(pdfPageInput, 10);
-                      if (!Number.isNaN(parsed)) {
-                        void renderPdfPage(pdfHandle, parsed);
-                      }
-                    }}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                  >
-                    <input
-                      type="number"
-                      min={1}
-                      max={pdfHandle.pageCount}
-                      className="input"
-                      value={pdfPageInput}
-                      onChange={(e) => setPdfPageInput(e.target.value)}
-                      style={{ width: 74, textAlign: "center", padding: "7px 8px" }}
-                    />
-                    <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
-                      / {pdfHandle.pageCount}
-                    </span>
+                {pdfHandle.pageCount > 1 && (
+                  <div className="badge-row">
                     <button
-                      type="submit"
-                      className="btn btn-outline"
-                      disabled={isRenderingPdf}
-                      style={{ padding: "7px 11px" }}
+                      type="button"
+                      className={`chip ${pdfMode === "single" ? "active" : ""}`}
+                      disabled={isAnalyzing}
+                      onClick={() => setPdfMode("single")}
                     >
-                      跳頁
+                      單頁翻譯
                     </button>
-                  </form>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    disabled={pdfPageNumber >= pdfHandle.pageCount || isRenderingPdf}
-                    onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber + 1)}
-                  >
-                    下一頁 <ChevronRight size={16} />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      className={`chip ${pdfMode === "range" ? "active" : ""}`}
+                      disabled={isAnalyzing}
+                      onClick={() => setPdfMode("range")}
+                    >
+                      範圍翻譯
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {pdfHandle.pageCount > 2 && (
-                <input
-                  type="range"
-                  min={1}
-                  max={pdfHandle.pageCount}
-                  value={pdfPageNumber}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    setPdfPageNumber(next);
-                    setPdfPageInput(String(next));
-                  }}
-                  onMouseUp={(e) =>
-                    void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
-                  }
-                  onTouchEnd={(e) =>
-                    void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
-                  }
-                  style={{ width: "100%" }}
-                />
+              {pdfMode === "single" ? (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
+                      單頁模式：選擇要辨識的 PDF 頁碼（第 {pdfPageNumber} / {pdfHandle.pageCount} 頁）
+                    </span>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={pdfPageNumber <= 1 || isRenderingPdf || isAnalyzing}
+                        onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber - 1)}
+                      >
+                        <ChevronLeft size={16} /> 上一頁
+                      </button>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const parsed = Number.parseInt(pdfPageInput, 10);
+                          if (!Number.isNaN(parsed)) {
+                            void renderPdfPage(pdfHandle, parsed);
+                          }
+                        }}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                      >
+                        <input
+                          type="number"
+                          min={1}
+                          max={pdfHandle.pageCount}
+                          className="input"
+                          value={pdfPageInput}
+                          onChange={(e) => setPdfPageInput(e.target.value)}
+                          style={{ width: 74, textAlign: "center", padding: "7px 8px" }}
+                        />
+                        <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
+                          / {pdfHandle.pageCount}
+                        </span>
+                        <button
+                          type="submit"
+                          className="btn btn-outline"
+                          disabled={isRenderingPdf || isAnalyzing}
+                          style={{ padding: "7px 11px" }}
+                        >
+                          跳頁
+                        </button>
+                      </form>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={pdfPageNumber >= pdfHandle.pageCount || isRenderingPdf || isAnalyzing}
+                        onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber + 1)}
+                      >
+                        下一頁 <ChevronRight size={16} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {pdfHandle.pageCount > 2 && (
+                    <input
+                      type="range"
+                      min={1}
+                      max={pdfHandle.pageCount}
+                      value={pdfPageNumber}
+                      disabled={isAnalyzing}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setPdfPageNumber(next);
+                        setPdfPageInput(String(next));
+                      }}
+                      onMouseUp={(e) =>
+                        void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
+                      }
+                      onTouchEnd={(e) =>
+                        void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
+                      }
+                      style={{ width: "100%" }}
+                    />
+                  )}
+                </>
+              ) : (
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div className="pdf-range-controls">
+                    <span className="pdf-range-input-group">
+                      <span>第</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pdfHandle.pageCount}
+                        className="input"
+                        disabled={isAnalyzing}
+                        value={pdfRangeStartInput}
+                        onChange={(e) => setPdfRangeStartInput(e.target.value)}
+                        style={{ width: 78, textAlign: "center", padding: "7px 8px" }}
+                      />
+                      <span>頁 ～ 第</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pdfHandle.pageCount}
+                        className="input"
+                        disabled={isAnalyzing}
+                        value={pdfRangeEndInput}
+                        onChange={(e) => setPdfRangeEndInput(e.target.value)}
+                        style={{ width: 78, textAlign: "center", padding: "7px 8px" }}
+                      />
+                      <span>頁</span>
+                    </span>
+
+                    {isRangeValid ? (
+                      <span className="badge badge-mastered">共 {pdfRangeCount} 頁</span>
+                    ) : (
+                      <span className="badge badge-danger-soft">
+                        {!isRangeOrderValid
+                          ? `請輸入 1～${pdfHandle.pageCount} 且起始頁不大於結束頁`
+                          : `單次最多批次解析 ${MAX_PDF_BATCH_PAGES} 頁（目前 ${pdfRangeCount} 頁）`}
+                      </span>
+                    )}
+
+                    <div style={{ display: "flex", gap: 6, marginLeft: "auto", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "6px 10px", fontSize: "0.82rem" }}
+                        disabled={isRenderingPdf || isAnalyzing || Number.isNaN(parsedRangeStart)}
+                        onClick={() => void renderPdfPage(pdfHandle, parsedRangeStart)}
+                      >
+                        預覽起始頁
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "6px 10px", fontSize: "0.82rem" }}
+                        disabled={isRenderingPdf || isAnalyzing || Number.isNaN(parsedRangeEnd)}
+                        onClick={() => void renderPdfPage(pdfHandle, parsedRangeEnd)}
+                      >
+                        預覽結束頁
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                    將依序逐頁整理重點與單字並自動標記頁碼（p. X），可隨時中止；單次建議 1～{MAX_PDF_BATCH_PAGES} 頁。
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -572,24 +955,73 @@ export const UploadAnalyzePage: React.FC<UploadAnalyzePageProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!compressed || isAnalyzing || isRenderingPdf}
-              onClick={handleStartAnalyze}
-              style={{ padding: "12px 18px" }}
-            >
-              {isAnalyzing ? (
-                <>
-                  <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
-                  AI 正在閱讀書頁並整理重點與單字...
-                </>
-              ) : (
-                <>
-                  <Sparkles size={17} /> 開始 AI 辨識與重點整理
-                </>
-              )}
-            </button>
+            {batchProgress ? (
+              <div style={{ display: "grid", gap: 10 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <strong style={{ color: "var(--primary)" }}>
+                    正在解析第 {batchProgress.current} / {batchProgress.total} 頁（PDF 第{" "}
+                    {batchProgress.pageNumber} 頁）...
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                    onClick={() => {
+                      batchAbortRef.current = true;
+                    }}
+                  >
+                    <Square size={14} /> 中止批次解析
+                  </button>
+                </div>
+                <div className="batch-progress-track">
+                  <div
+                    className="batch-progress-fill"
+                    style={{
+                      width: `${Math.round((batchProgress.current / batchProgress.total) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : pdfHandle && pdfMode === "range" ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!isRangeValid || isAnalyzing || isRenderingPdf}
+                onClick={() => void handleStartBatchAnalyze()}
+                style={{ padding: "12px 18px" }}
+              >
+                <Sparkles size={17} />
+                開始批次解析第 {parsedRangeStart || "?"} ～ {parsedRangeEnd || "?"} 頁（共{" "}
+                {pdfRangeCount} 頁）
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!compressed || isAnalyzing || isRenderingPdf}
+                onClick={handleStartAnalyze}
+                style={{ padding: "12px 18px" }}
+              >
+                {isAnalyzing ? (
+                  <>
+                    <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
+                    AI 正在閱讀書頁並整理重點與單字...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={17} /> 開始 AI 辨識與重點整理
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       ) : (

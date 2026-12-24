@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -9,7 +10,9 @@ import {
   ClipboardPaste,
   FileText,
   Plus,
+  RefreshCw,
   Sparkles,
+  Square,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -46,6 +49,40 @@ interface SelectableAcademicTerm {
   selected: boolean;
 }
 
+interface BatchMathPageItem {
+  pageNumber: number;
+  compressed: CompressedBookImage | null;
+  analysis?: MathLectureAnalysisResult;
+  error?: string;
+  isRetrying?: boolean;
+}
+
+const MAX_PDF_BATCH_PAGES = 20;
+
+const REDUNDANT_SEGMENT_TITLES = new Set([
+  "標題",
+  "定義",
+  "定理",
+  "證明",
+  "說明",
+  "公式",
+  "例題",
+  "內文",
+  "heading",
+  "definition",
+  "theorem",
+  "proof",
+  "paragraph",
+  "formula",
+  "example",
+]);
+
+function cleanSegmentTitle(raw?: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed || REDUNDANT_SEGMENT_TITLES.has(trimmed.toLowerCase())) return "";
+  return trimmed;
+}
+
 interface MathUploadPageProps {
   userId: string;
   subjectType: SubjectType;
@@ -73,6 +110,11 @@ interface MathUploadPageProps {
     addedProblemCount: number,
     addedTermCount: number
   ) => Promise<void>;
+  onBatchSaved?: (
+    savedPages: number,
+    totalProblems: number,
+    totalTerms: number
+  ) => Promise<void>;
 }
 
 type ReviewTab = "segments" | "diagrams" | "formulas" | "problems";
@@ -84,10 +126,12 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   onCreateCourse,
   onSaveRemote,
   onSaved,
+  onBatchSaved,
 }) => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const batchAbortRef = useRef(false);
 
   const meta = SUBJECT_META[subjectType];
   const prefix = meta.routePrefix;
@@ -112,8 +156,18 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   const [pdfHandle, setPdfHandle] = useState<LoadedPdfHandle | null>(null);
   const [pdfPageNumber, setPdfPageNumber] = useState(1);
   const [pdfPageInput, setPdfPageInput] = useState("1");
+  const [pdfMode, setPdfMode] = useState<"single" | "range">("single");
+  const [pdfRangeStartInput, setPdfRangeStartInput] = useState("1");
+  const [pdfRangeEndInput, setPdfRangeEndInput] = useState("1");
   const [isRenderingPdf, setIsRenderingPdf] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    current: number;
+    total: number;
+    pageNumber: number;
+  } | null>(null);
+  const [batchResults, setBatchResults] = useState<BatchMathPageItem[]>([]);
+  const [activeBatchPage, setActiveBatchPage] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showCreateCourse, setShowCreateCourse] = useState(false);
@@ -125,6 +179,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   const [problemItems, setProblemItems] = useState<SelectableMathProblem[]>([]);
   const [termItems, setTermItems] = useState<SelectableAcademicTerm[]>([]);
   const [reviewTab, setReviewTab] = useState<ReviewTab>("segments");
+  const [readingMode, setReadingMode] = useState<"bilingual" | "zh" | "en">("bilingual");
 
   // 切換學科時重設課程選取與審閱狀態
   useEffect(() => {
@@ -137,7 +192,11 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   }, [subjectType, subjectCourses, searchParams, selectedCourseId]);
 
   useEffect(() => {
+    batchAbortRef.current = true;
     setAnalysis(null);
+    setBatchResults([]);
+    setBatchProgress(null);
+    setActiveBatchPage(null);
     setProblemItems([]);
     setTermItems([]);
     setEditingMeta(false);
@@ -172,6 +231,8 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   const handleSelectedFile = async (blob: Blob) => {
     setErrorMsg(null);
     setAnalysis(null);
+    setBatchResults([]);
+    setActiveBatchPage(null);
     if (isPdfFile(blob)) {
       setIsRenderingPdf(true);
       try {
@@ -184,6 +245,9 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
             : new File([blob], "lecture.pdf", { type: "application/pdf" });
         const loaded = await loadPdfDocument(pdfFile);
         setPdfHandle(loaded);
+        setPdfMode("single");
+        setPdfRangeStartInput("1");
+        setPdfRangeEndInput(String(Math.min(loaded.pageCount, 3)));
         await renderPdfPage(loaded, 1);
       } catch (err) {
         setPdfHandle(null);
@@ -201,6 +265,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
     if (pdfHandle) {
       void pdfHandle.destroy();
       setPdfHandle(null);
+      setPdfMode("single");
     }
     try {
       const processed = await compressBookImageFile(blob, null);
@@ -315,9 +380,265 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
     }
   };
 
+  const parsedRangeStart = Number.parseInt(pdfRangeStartInput, 10);
+  const parsedRangeEnd = Number.parseInt(pdfRangeEndInput, 10);
+  const pdfMaxPage = pdfHandle?.pageCount ?? 1;
+  const isRangeOrderValid =
+    !Number.isNaN(parsedRangeStart) &&
+    !Number.isNaN(parsedRangeEnd) &&
+    parsedRangeStart >= 1 &&
+    parsedRangeEnd <= pdfMaxPage &&
+    parsedRangeStart <= parsedRangeEnd;
+  const pdfRangeCount = isRangeOrderValid ? parsedRangeEnd - parsedRangeStart + 1 : 0;
+  const isRangeValid = isRangeOrderValid && pdfRangeCount <= MAX_PDF_BATCH_PAGES;
+
+  const handleStartBatchAnalyze = async () => {
+    if (!pdfHandle || !isRangeValid || isAnalyzing) return;
+    batchAbortRef.current = false;
+    setIsAnalyzing(true);
+    setErrorMsg(null);
+    setBatchResults([]);
+    setActiveBatchPage(null);
+
+    const courseTitle = subjectCourses.find((c) => c.sync_id === selectedCourseId)?.title;
+    const collected: BatchMathPageItem[] = [];
+    const total = parsedRangeEnd - parsedRangeStart + 1;
+
+    try {
+      for (let i = 0; i < total; i++) {
+        if (batchAbortRef.current) break;
+        const pageNum = parsedRangeStart + i;
+        setBatchProgress({ current: i + 1, total, pageNumber: pageNum });
+        let rendered: CompressedBookImage | null = null;
+        try {
+          rendered = await pdfHandle.renderPage(pageNum);
+          if (batchAbortRef.current) break;
+          const result = await analyzeMathLectureViaProxy({
+            imageBase64Jpeg: rendered.aiBase64Jpeg,
+            courseTitleHint: courseTitle,
+            subjectType,
+          });
+          collected.push({ pageNumber: pageNum, compressed: rendered, analysis: result });
+        } catch (err) {
+          collected.push({
+            pageNumber: pageNum,
+            compressed: rendered,
+            error: err instanceof Error ? err.message : `第 ${pageNum} 頁解析失敗`,
+          });
+        }
+        setBatchResults([...collected]);
+        if (i === 0) setActiveBatchPage(pageNum);
+      }
+      if (collected.length > 0 && activeBatchPage == null) {
+        setActiveBatchPage(collected[0].pageNumber);
+      }
+    } finally {
+      setBatchProgress(null);
+      setIsAnalyzing(false);
+    }
+  };
+
+  const handleRetryBatchPage = async (pageNum: number) => {
+    if (!pdfHandle) return;
+    const courseTitle = subjectCourses.find((c) => c.sync_id === selectedCourseId)?.title;
+    setBatchResults((prev) =>
+      prev.map((item) =>
+        item.pageNumber === pageNum ? { ...item, isRetrying: true, error: undefined } : item
+      )
+    );
+    try {
+      const rendered = await pdfHandle.renderPage(pageNum);
+      const result = await analyzeMathLectureViaProxy({
+        imageBase64Jpeg: rendered.aiBase64Jpeg,
+        courseTitleHint: courseTitle,
+        subjectType,
+      });
+      setBatchResults((prev) =>
+        prev.map((item) =>
+          item.pageNumber === pageNum
+            ? { pageNumber: pageNum, compressed: rendered, analysis: result, isRetrying: false }
+            : item
+        )
+      );
+    } catch (err) {
+      setBatchResults((prev) =>
+        prev.map((item) =>
+          item.pageNumber === pageNum
+            ? {
+                ...item,
+                isRetrying: false,
+                error: err instanceof Error ? err.message : `第 ${pageNum} 頁重試失敗`,
+              }
+            : item
+        )
+      );
+    }
+  };
+
+  const handleSaveBatch = async () => {
+    const validItems = batchResults.filter((item) => item.analysis);
+    if (validItems.length === 0 || isSaving) return;
+    setIsSaving(true);
+    setErrorMsg(null);
+    try {
+      let targetCourseId = selectedCourseId;
+      if (!targetCourseId || !subjectCourses.some((c) => c.sync_id === targetCourseId)) {
+        const created = await onCreateCourse(
+          meta.defaultCourseTitle,
+          "預設課程",
+          meta.defaultCoverHex
+        );
+        targetCourseId = created.sync_id;
+        setSelectedCourseId(targetCourseId);
+      }
+
+      let lastLectureSyncId = "";
+      let totalProblems = 0;
+      let totalTerms = 0;
+
+      for (const item of validItems) {
+        const pageAnalysis = item.analysis!;
+        const res = await onSaveRemote({
+          userId,
+          courseSyncId: targetCourseId,
+          subjectType,
+          chapter,
+          pageLabel: `p. ${item.pageNumber}`,
+          thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
+          titleZh: pageAnalysis.titleZh || `${meta.shortTitle}講義 p. ${item.pageNumber}`,
+          summaryZh: pageAnalysis.summaryZh || "",
+          segments: pageAnalysis.segments,
+          diagrams: pageAnalysis.diagrams ?? [],
+          formulas: pageAnalysis.keyFormulas,
+          terms: pageAnalysis.academicTerms,
+          selectedTerms: isComm ? pageAnalysis.academicTerms : [],
+          selectedProblems: pageAnalysis.extractedProblems ?? [],
+        });
+        lastLectureSyncId = res.lectureSyncId;
+        totalProblems += res.addedProblemCount;
+        totalTerms += res.addedTermCount;
+      }
+
+      if (onBatchSaved) {
+        await onBatchSaved(validItems.length, totalProblems, totalTerms);
+      } else {
+        await onSaved(targetCourseId, lastLectureSyncId, totalProblems, totalTerms);
+      }
+      navigate(`${prefix}/courses/${targetCourseId}`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "批次儲存講義失敗，請稍後重試。");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const renderUnifiedSegmentsBlock = (
+    segs: MathLectureAnalysisResult["segments"],
+    headingTitle = "講義對照閱讀"
+  ) => (
+    <div className="card lecture-unified-reader">
+      <div className="lecture-reader-header">
+        <div style={{ fontWeight: 700, fontSize: "1rem" }}>{headingTitle}</div>
+        <div className="badge-row">
+          {(
+            [
+              { id: "bilingual", label: "中英對照" },
+              { id: "zh", label: "純中文" },
+              { id: "en", label: "純英文" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`chip ${readingMode === m.id ? "active" : ""}`}
+              onClick={() => setReadingMode(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {segs.length === 0 ? (
+        <div style={{ textAlign: "center", padding: 28, color: "var(--text-muted)" }}>
+          本頁講義未偵測到段落內容。
+        </div>
+      ) : (
+        <div className="lecture-reader-body">
+          {segs.map((seg, idx) => {
+            const kind = seg.kind;
+            const cleanTitleZh = cleanSegmentTitle(seg.titleZh);
+            const cleanTitleEn = cleanSegmentTitle(seg.titleEn);
+            const showEn = (readingMode === "bilingual" || readingMode === "en") && Boolean(seg.englishLatex);
+            const showZh = (readingMode === "bilingual" || readingMode === "zh") && Boolean(seg.chineseZhLatex);
+
+            if (kind === "HEADING") {
+              return (
+                <div key={idx} className="lecture-flow-item is-heading">
+                  {showEn && (
+                    <div className="lecture-flow-heading-en">
+                      <MathText text={seg.englishLatex} />
+                    </div>
+                  )}
+                  {showZh && (
+                    <div className="lecture-flow-heading-zh">
+                      <MathText text={seg.chineseZhLatex} />
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            const isCallout =
+              kind === "THEOREM" ||
+              kind === "PROOF" ||
+              kind === "EXAMPLE" ||
+              kind === "FORMULA" ||
+              (kind === "DEFINITION" && Boolean(cleanTitleZh || cleanTitleEn));
+
+            return (
+              <div
+                key={idx}
+                className={`lecture-flow-item ${isCallout ? `lecture-flow-callout kind-${kind.toLowerCase()}` : ""}`}
+              >
+                {isCallout && (
+                  <div className="lecture-callout-title">
+                    <span className={`badge math-kind-badge kind-${kind.toLowerCase()}`}>
+                      {MATH_SEGMENT_KIND_LABELS[kind] ?? kind}
+                    </span>
+                    {cleanTitleZh && <strong style={{ fontSize: "0.95rem" }}>{cleanTitleZh}</strong>}
+                    {cleanTitleEn && cleanTitleEn.toLowerCase() !== cleanTitleZh.toLowerCase() && (
+                      <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                        {cleanTitleEn}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {showEn && (
+                  <div className="lecture-bilingual-en">
+                    <MathText text={seg.englishLatex} />
+                  </div>
+                )}
+                {showZh && (
+                  <div className="lecture-bilingual-zh">
+                    <MathText text={seg.chineseZhLatex} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   const selectedProblemCount = problemItems.filter((i) => i.selected).length;
   const selectedTermCount = termItems.filter((i) => i.selected).length;
   const showDiagramsTab = isComm;
+  const batchSuccessCount = batchResults.filter((i) => i.analysis).length;
+  const activeBatchItem =
+    batchResults.find((i) => i.pageNumber === activeBatchPage) ?? batchResults[0] ?? null;
+  const isInBatchReview = !analysis && batchResults.length > 0 && !batchProgress;
 
   return (
     <div>
@@ -339,7 +660,142 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
         </div>
       )}
 
-      {!analysis ? (
+      {isInBatchReview ? (
+        <div style={{ display: "grid", gap: 16 }}>
+          <div
+            className="card"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
+                PDF 批次範圍翻譯結果（成功 {batchSuccessCount} / {batchResults.length} 頁）
+              </div>
+              <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
+                點擊下方頁碼預覽各頁翻譯內容，確認後即可一鍵批次儲存至所選課程
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={isSaving}
+                onClick={() => {
+                  setBatchResults([]);
+                  setActiveBatchPage(null);
+                }}
+              >
+                回 PDF 重選範圍
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isSaving || batchSuccessCount === 0}
+                onClick={() => void handleSaveBatch()}
+              >
+                <Check size={16} />
+                {isSaving ? "批次儲存同步中..." : `一鍵儲存全部 ${batchSuccessCount} 頁`}
+              </button>
+            </div>
+          </div>
+
+          <div className="card" style={{ display: "grid", gap: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: "0.92rem" }}>選擇要檢視的頁碼</div>
+            <div className="batch-page-pills">
+              {batchResults.map((item) => (
+                <button
+                  key={item.pageNumber}
+                  type="button"
+                  className={`batch-page-pill ${activeBatchItem?.pageNumber === item.pageNumber ? "active" : ""} ${item.error ? "has-error" : ""}`}
+                  onClick={() => setActiveBatchPage(item.pageNumber)}
+                >
+                  {item.error ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
+                  p. {item.pageNumber}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeBatchItem &&
+            (activeBatchItem.error ? (
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ color: "var(--danger)", fontWeight: 700 }}>
+                  第 {activeBatchItem.pageNumber} 頁解析失敗：{activeBatchItem.error}
+                </div>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={activeBatchItem.isRetrying}
+                    onClick={() => void handleRetryBatchPage(activeBatchItem.pageNumber)}
+                  >
+                    <RefreshCw size={15} />
+                    {activeBatchItem.isRetrying
+                      ? `正在重試第 ${activeBatchItem.pageNumber} 頁...`
+                      : `重試第 ${activeBatchItem.pageNumber} 頁`}
+                  </button>
+                </div>
+              </div>
+            ) : activeBatchItem.analysis ? (
+              <div style={{ display: "grid", gap: 14 }}>
+                <div className="card" style={{ display: "grid", gap: 8 }}>
+                  <div className="badge-row">
+                    <span className="badge badge-mastered">p. {activeBatchItem.pageNumber}</span>
+                    <strong style={{ fontSize: "1.05rem", color: "var(--primary)" }}>
+                      {activeBatchItem.analysis.titleZh || `講義第 ${activeBatchItem.pageNumber} 頁`}
+                    </strong>
+                    {activeBatchItem.analysis.keyFormulas.length > 0 && (
+                      <span className="badge badge-new">
+                        {activeBatchItem.analysis.keyFormulas.length} 條原頁公式
+                      </span>
+                    )}
+                    {activeBatchItem.analysis.extractedProblems.length > 0 && (
+                      <span className="badge badge-cefr">
+                        {activeBatchItem.analysis.extractedProblems.length} 題原頁例題
+                      </span>
+                    )}
+                  </div>
+                  {activeBatchItem.analysis.summaryZh && (
+                    <MathText text={activeBatchItem.analysis.summaryZh} />
+                  )}
+                </div>
+
+                {renderUnifiedSegmentsBlock(
+                  activeBatchItem.analysis.segments,
+                  `第 ${activeBatchItem.pageNumber} 頁對照閱讀`
+                )}
+
+                {activeBatchItem.analysis.keyFormulas.length > 0 && (
+                  <div className="card" style={{ display: "grid", gap: 10 }}>
+                    <div style={{ fontWeight: 700 }}>
+                      本頁核心公式（{activeBatchItem.analysis.keyFormulas.length}）
+                    </div>
+                    {activeBatchItem.analysis.keyFormulas.map((f, idx) => (
+                      <div key={idx} className="math-formula-card">
+                        <div className="badge-row" style={{ marginBottom: 4 }}>
+                          <strong style={{ color: "var(--primary)" }}>{f.nameZh}</strong>
+                          {f.nameEn && (
+                            <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                              {f.nameEn}
+                            </span>
+                          )}
+                        </div>
+                        <div className="math-formula-box">
+                          <MathText text={f.formulaLatex} displayMode="formula-block" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null)}
+        </div>
+      ) : !analysis ? (
         <div style={{ display: "grid", gap: 18 }}>
           <div
             className={`dropzone ${isDragging ? "dragging" : ""}`}
@@ -417,8 +873,8 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 </h3>
                 <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
                   {isComm
-                    ? "自動拆解系統方塊圖／波形／頻譜／星座圖、整理台灣通訊工程標準縮寫與系統角色，並主動產出觀念比較選擇題與工程計算題"
-                    : "忠實逐段翻譯並保留講義原頁公式與符號，僅整理本頁核心摘要與原頁例題，不做講義外延伸"}
+                    ? "忠實逐段翻譯通訊講義、整理原頁系統圖表與核心公式（不延伸講義外公式），支援 PDF 單頁與範圍批次翻譯"
+                    : "忠實逐段翻譯並保留講義原頁公式與符號，僅整理本頁核心摘要與原頁例題，支援 PDF 單頁與範圍批次翻譯"}
                 </p>
               </div>
             )}
@@ -426,15 +882,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
 
           {pdfHandle && (
             <div className="card" style={{ display: "grid", gap: 12 }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  flexWrap: "wrap",
-                }}
-              >
+              <div className="pdf-mode-bar">
                 <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                   <FileText size={18} color="var(--primary)" />
                   <strong
@@ -445,76 +893,180 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                   <span className="badge badge-mastered">共 {pdfHandle.pageCount} 頁</span>
                 </div>
 
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    disabled={pdfPageNumber <= 1 || isRenderingPdf}
-                    onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber - 1)}
-                  >
-                    <ChevronLeft size={16} /> 上一頁
-                  </button>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const parsed = Number.parseInt(pdfPageInput, 10);
-                      if (!Number.isNaN(parsed)) {
-                        void renderPdfPage(pdfHandle, parsed);
-                      }
-                    }}
-                    style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                  >
-                    <input
-                      type="number"
-                      min={1}
-                      max={pdfHandle.pageCount}
-                      className="input"
-                      value={pdfPageInput}
-                      onChange={(e) => setPdfPageInput(e.target.value)}
-                      style={{ width: 74, textAlign: "center", padding: "7px 8px" }}
-                    />
-                    <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
-                      / {pdfHandle.pageCount}
-                    </span>
+                {pdfHandle.pageCount > 1 && (
+                  <div className="badge-row">
                     <button
-                      type="submit"
-                      className="btn btn-outline"
-                      disabled={isRenderingPdf}
-                      style={{ padding: "7px 11px" }}
+                      type="button"
+                      className={`chip ${pdfMode === "single" ? "active" : ""}`}
+                      disabled={isAnalyzing}
+                      onClick={() => setPdfMode("single")}
                     >
-                      跳頁
+                      單頁翻譯
                     </button>
-                  </form>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    disabled={pdfPageNumber >= pdfHandle.pageCount || isRenderingPdf}
-                    onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber + 1)}
-                  >
-                    下一頁 <ChevronRight size={16} />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      className={`chip ${pdfMode === "range" ? "active" : ""}`}
+                      disabled={isAnalyzing}
+                      onClick={() => setPdfMode("range")}
+                    >
+                      範圍翻譯
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {pdfHandle.pageCount > 2 && (
-                <input
-                  type="range"
-                  min={1}
-                  max={pdfHandle.pageCount}
-                  value={pdfPageNumber}
-                  onChange={(e) => {
-                    const next = Number(e.target.value);
-                    setPdfPageNumber(next);
-                    setPdfPageInput(String(next));
-                  }}
-                  onMouseUp={(e) =>
-                    void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
-                  }
-                  onTouchEnd={(e) =>
-                    void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
-                  }
-                  style={{ width: "100%" }}
-                />
+              {pdfMode === "single" ? (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
+                      單頁模式：選擇要翻譯的 PDF 頁碼（第 {pdfPageNumber} / {pdfHandle.pageCount} 頁）
+                    </span>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={pdfPageNumber <= 1 || isRenderingPdf || isAnalyzing}
+                        onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber - 1)}
+                      >
+                        <ChevronLeft size={16} /> 上一頁
+                      </button>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const parsed = Number.parseInt(pdfPageInput, 10);
+                          if (!Number.isNaN(parsed)) {
+                            void renderPdfPage(pdfHandle, parsed);
+                          }
+                        }}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                      >
+                        <input
+                          type="number"
+                          min={1}
+                          max={pdfHandle.pageCount}
+                          className="input"
+                          value={pdfPageInput}
+                          onChange={(e) => setPdfPageInput(e.target.value)}
+                          style={{ width: 74, textAlign: "center", padding: "7px 8px" }}
+                        />
+                        <span style={{ fontSize: "0.86rem", color: "var(--text-muted)" }}>
+                          / {pdfHandle.pageCount}
+                        </span>
+                        <button
+                          type="submit"
+                          className="btn btn-outline"
+                          disabled={isRenderingPdf || isAnalyzing}
+                          style={{ padding: "7px 11px" }}
+                        >
+                          跳頁
+                        </button>
+                      </form>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={pdfPageNumber >= pdfHandle.pageCount || isRenderingPdf || isAnalyzing}
+                        onClick={() => void renderPdfPage(pdfHandle, pdfPageNumber + 1)}
+                      >
+                        下一頁 <ChevronRight size={16} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {pdfHandle.pageCount > 2 && (
+                    <input
+                      type="range"
+                      min={1}
+                      max={pdfHandle.pageCount}
+                      value={pdfPageNumber}
+                      disabled={isAnalyzing}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setPdfPageNumber(next);
+                        setPdfPageInput(String(next));
+                      }}
+                      onMouseUp={(e) =>
+                        void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
+                      }
+                      onTouchEnd={(e) =>
+                        void renderPdfPage(pdfHandle, Number((e.target as HTMLInputElement).value))
+                      }
+                      style={{ width: "100%" }}
+                    />
+                  )}
+                </>
+              ) : (
+                <div style={{ display: "grid", gap: 10 }}>
+                  <div className="pdf-range-controls">
+                    <span className="pdf-range-input-group">
+                      <span>第</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pdfHandle.pageCount}
+                        className="input"
+                        disabled={isAnalyzing}
+                        value={pdfRangeStartInput}
+                        onChange={(e) => setPdfRangeStartInput(e.target.value)}
+                        style={{ width: 78, textAlign: "center", padding: "7px 8px" }}
+                      />
+                      <span>頁 ～ 第</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pdfHandle.pageCount}
+                        className="input"
+                        disabled={isAnalyzing}
+                        value={pdfRangeEndInput}
+                        onChange={(e) => setPdfRangeEndInput(e.target.value)}
+                        style={{ width: 78, textAlign: "center", padding: "7px 8px" }}
+                      />
+                      <span>頁</span>
+                    </span>
+
+                    {isRangeValid ? (
+                      <span className="badge badge-mastered">共 {pdfRangeCount} 頁</span>
+                    ) : (
+                      <span className="badge badge-danger-soft">
+                        {!isRangeOrderValid
+                          ? `請輸入 1～${pdfHandle.pageCount} 且起始頁不大於結束頁`
+                          : `單次最多批次翻譯 ${MAX_PDF_BATCH_PAGES} 頁（目前 ${pdfRangeCount} 頁）`}
+                      </span>
+                    )}
+
+                    <div style={{ display: "flex", gap: 6, marginLeft: "auto", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "6px 10px", fontSize: "0.82rem" }}
+                        disabled={isRenderingPdf || isAnalyzing || Number.isNaN(parsedRangeStart)}
+                        onClick={() => void renderPdfPage(pdfHandle, parsedRangeStart)}
+                      >
+                        預覽起始頁
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "6px 10px", fontSize: "0.82rem" }}
+                        disabled={isRenderingPdf || isAnalyzing || Number.isNaN(parsedRangeEnd)}
+                        onClick={() => void renderPdfPage(pdfHandle, parsedRangeEnd)}
+                      >
+                        預覽結束頁
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                    將依序逐頁忠實翻譯並標記頁碼（p. X），可隨時中止；單次建議 1～{MAX_PDF_BATCH_PAGES} 頁。
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -562,27 +1114,74 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
               />
             </div>
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!compressed || isAnalyzing || isRenderingPdf}
-              onClick={() => void handleStartAnalyze()}
-              style={{ padding: "12px 18px" }}
-            >
-              {isAnalyzing ? (
-                <>
-                  <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
-                  {isComm
-                    ? "AI 正在翻譯通訊講義、拆解方塊圖與頻譜並設計觀念選擇題..."
-                    : "AI 正在忠實翻譯數學講義並整理本頁核心內容..."}
-                </>
-              ) : (
-                <>
-                  <Sparkles size={17} />
-                  {isComm ? "開始 AI 通訊講義拆解與題庫整理" : "開始 AI 講義忠實翻譯與核心整理"}
-                </>
-              )}
-            </button>
+            {batchProgress ? (
+              <div style={{ display: "grid", gap: 10 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <strong style={{ color: "var(--primary)" }}>
+                    正在翻譯第 {batchProgress.current} / {batchProgress.total} 頁（PDF 第{" "}
+                    {batchProgress.pageNumber} 頁）...
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                    onClick={() => {
+                      batchAbortRef.current = true;
+                    }}
+                  >
+                    <Square size={14} /> 中止批次翻譯
+                  </button>
+                </div>
+                <div className="batch-progress-track">
+                  <div
+                    className="batch-progress-fill"
+                    style={{
+                      width: `${Math.round((batchProgress.current / batchProgress.total) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : pdfHandle && pdfMode === "range" ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!isRangeValid || isAnalyzing || isRenderingPdf}
+                onClick={() => void handleStartBatchAnalyze()}
+                style={{ padding: "12px 18px" }}
+              >
+                <Sparkles size={17} />
+                開始批次翻譯第 {parsedRangeStart || "?"} ～ {parsedRangeEnd || "?"} 頁（共{" "}
+                {pdfRangeCount} 頁）
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!compressed || isAnalyzing || isRenderingPdf}
+                onClick={() => void handleStartAnalyze()}
+                style={{ padding: "12px 18px" }}
+              >
+                {isAnalyzing ? (
+                  <>
+                    <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
+                    AI 正在忠實翻譯{meta.shortTitle}講義並整理本頁核心內容...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={17} />
+                    開始 AI {meta.shortTitle}講義忠實翻譯與核心整理
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -708,31 +1307,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 )}
               </div>
 
-              {analysis.segments.map((seg, idx) => (
-                <div key={idx} className={`card math-segment-card kind-${seg.kind.toLowerCase()}`}>
-                  <div className="badge-row" style={{ marginBottom: 8 }}>
-                    <span className={`badge math-kind-badge kind-${seg.kind.toLowerCase()}`}>
-                      {MATH_SEGMENT_KIND_LABELS[seg.kind] ?? seg.kind}
-                    </span>
-                    {seg.titleZh && <strong>{seg.titleZh}</strong>}
-                    {seg.titleEn && (
-                      <span style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-                        {seg.titleEn}
-                      </span>
-                    )}
-                  </div>
-                  {seg.englishLatex && (
-                    <div className="math-en-block">
-                      <MathText text={seg.englishLatex} />
-                    </div>
-                  )}
-                  {seg.chineseZhLatex && (
-                    <div className="math-zh-block">
-                      <MathText text={seg.chineseZhLatex} />
-                    </div>
-                  )}
-                </div>
-              ))}
+              {renderUnifiedSegmentsBlock(analysis.segments, "講義對照閱讀")}
             </div>
           )}
 
@@ -759,9 +1334,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
             <div style={{ display: "grid", gap: 16 }}>
               <div className="card" style={{ display: "grid", gap: 12 }}>
                 <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>
-                  {isComm
-                    ? `重點公式卡片（${analysis.keyFormulas.length}）`
-                    : `本頁核心公式（${analysis.keyFormulas.length}）`}
+                  本頁核心公式（{analysis.keyFormulas.length}）
                 </div>
                 {analysis.keyFormulas.length === 0 ? (
                   <p style={{ margin: 0, color: "var(--text-muted)" }}>本頁未偵測到獨立核心公式。</p>
@@ -779,18 +1352,6 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                       <div className="math-formula-box">
                         <MathText text={f.formulaLatex} displayMode="formula-block" />
                       </div>
-                      {isComm && f.whenToUseZh && (
-                        <div style={{ fontSize: "0.88rem", marginTop: 6 }}>
-                          <strong>使用時機：</strong>
-                          <MathText text={f.whenToUseZh} />
-                        </div>
-                      )}
-                      {isComm && f.commonPitfallZh && (
-                        <div className="math-pitfall-box" style={{ marginTop: 6 }}>
-                          <strong>易錯提醒：</strong>
-                          <MathText text={f.commonPitfallZh} />
-                        </div>
-                      )}
                     </div>
                   ))
                 )}
@@ -849,9 +1410,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 ) : (
                   termItems.map((item) => {
                     const t = item.term;
-                    const roleText = isComm
-                      ? (t.systemRoleZh || t.explanationZh || "").trim()
-                      : (t.explanationZh || "").trim();
+                    const explanationText = (t.explanationZh || t.systemRoleZh || "").trim();
                     return (
                       <div
                         key={item.id}
@@ -886,14 +1445,9 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                           <strong style={{ color: "var(--primary)" }}>{t.termEn}</strong>
                           {t.termZh && <span className="badge badge-mastered">{t.termZh}</span>}
                         </div>
-                        {roleText && (
+                        {explanationText && (
                           <div style={{ fontSize: "0.9rem" }}>
-                            <MathText text={roleText} />
-                          </div>
-                        )}
-                        {isComm && t.exampleFormulaLatex && (
-                          <div style={{ marginTop: 2 }}>
-                            <MathText text={t.exampleFormulaLatex} displayMode="formula-block" />
+                            <MathText text={explanationText} />
                           </div>
                         )}
                       </div>

@@ -360,6 +360,13 @@ export const App: React.FC = () => {
                 if (addedTermCount > 0) parts.push(`新增 ${addedTermCount} 張縮寫卡`);
                 showToast(`${parts.join("，")}至雲端！`);
               }}
+              onBatchSaved={async (savedPages, totalProblems, totalTerms) => {
+                await refreshAll(true);
+                const parts: string[] = [`已批次儲存 ${savedPages} 頁${meta.shortTitle}講義`];
+                if (totalProblems > 0) parts.push(`收錄 ${totalProblems} 題`);
+                if (totalTerms > 0) parts.push(`新增 ${totalTerms} 張縮寫卡`);
+                showToast(`${parts.join("，")}至雲端！`);
+              }}
             />
           }
         />
@@ -702,6 +709,10 @@ export const App: React.FC = () => {
                 onSaved={async (_bookSyncId, _noteSyncId, addedCount) => {
                   await refreshAll(true);
                   showToast(`已儲存筆記與 ${addedCount} 個單字至雲端！`);
+                }}
+                onBatchSaved={async (savedPages, totalVocab) => {
+                  await refreshAll(true);
+                  showToast(`已批次儲存 ${savedPages} 頁筆記與 ${totalVocab} 個單字至雲端！`);
                 }}
               />
             }

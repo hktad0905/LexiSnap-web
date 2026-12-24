@@ -1926,3 +1926,190 @@ select {
     padding: 2px 0;
   }
 }
+
+/* ===== v2.2.0 Unified Single Reading Block ===== */
+.lecture-unified-reader {
+  padding: 0;
+  overflow: hidden;
+}
+
+.lecture-reader-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  background: var(--surface-low);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.lecture-reader-body {
+  padding: 20px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lecture-flow-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lecture-flow-item + .lecture-flow-item {
+  padding-top: 14px;
+  border-top: 1px dashed color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.lecture-flow-item.is-heading {
+  gap: 3px;
+}
+
+.lecture-flow-item.is-heading + .lecture-flow-item {
+  border-top: none;
+  padding-top: 4px;
+}
+
+.lecture-flow-heading-en {
+  font-family: var(--font-editorial);
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--primary);
+  line-height: 1.45;
+}
+
+.lecture-flow-heading-zh {
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.lecture-flow-callout {
+  padding-left: 14px;
+  border-left: 3px solid var(--primary);
+}
+
+.lecture-flow-callout.kind-definition {
+  border-left-color: #2b4c7e;
+}
+
+.lecture-flow-callout.kind-theorem {
+  border-left-color: var(--primary);
+}
+
+.lecture-flow-callout.kind-proof {
+  border-left-color: #6e3b5e;
+}
+
+.lecture-flow-callout.kind-example {
+  border-left-color: var(--secondary);
+}
+
+.lecture-flow-callout.kind-formula {
+  border-left-color: #3a4f41;
+}
+
+.lecture-callout-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.lecture-bilingual-en {
+  font-family: var(--font-editorial);
+  font-size: 1.03rem;
+  line-height: 1.85;
+  color: var(--text);
+}
+
+.lecture-bilingual-zh {
+  font-size: 0.98rem;
+  line-height: 1.82;
+  color: var(--text);
+}
+
+.lecture-bilingual-en + .lecture-bilingual-zh {
+  color: var(--text-muted);
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+/* ===== v2.2.0 PDF Range Translation & Batch Review ===== */
+.pdf-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.pdf-range-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pdf-range-input-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.batch-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-variant);
+  overflow: hidden;
+}
+
+.batch-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.25s ease;
+}
+
+.batch-page-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.batch-page-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.batch-page-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.batch-page-pill.has-error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.batch-page-pill.has-error.active {
+  background: var(--danger);
+  color: #fff;
+}

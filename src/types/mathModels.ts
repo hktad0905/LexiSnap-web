@@ -53,13 +53,13 @@ export const SUBJECT_META: Record<SubjectType, SubjectMeta> = {
     shortTitle: "通訊導論",
     hubTitle: "通訊導論專區",
     hubSubtitle:
-      "原文通訊系統講義雙語翻譯、系統方塊圖與時頻訊號流拆解、觀念比較選擇題與英文縮寫卡庫測驗",
+      "忠實翻譯原文通訊系統講義與核心內容（不延伸講義外公式），支援原頁方塊圖整理與英文縮寫卡庫測驗",
     reviewTitle: "通訊導論複習與縮寫測驗",
     reviewSubtitle:
       "結合觀念比較選擇題、工程計算手寫批改與通訊縮寫術語 SM-2 記憶曲線，即時同步手機端",
-    uploadTitle: "匯入通訊導論講義圖片／PDF AI 拆解與題庫整理",
+    uploadTitle: "匯入通訊導論講義圖片／PDF 忠實翻譯與核心整理",
     uploadSubtitle:
-      "自動拆解調變／解調方塊圖與頻譜變化、整理台灣通訊術語縮寫卡，並主動提煉觀念比較選擇題與計算題",
+      "忠實呈現本頁中英翻譯、原頁圖表與核心摘要（絕不延伸講義未出現的公式或補充用法），支援圖片與 PDF 單頁／範圍翻譯",
     routePrefix: "/comm",
     defaultCoverHex: "#163328",
     defaultCourseTitle: "通訊導論講義本",

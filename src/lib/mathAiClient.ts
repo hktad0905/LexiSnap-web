@@ -44,14 +44,14 @@ export function getCachedMathTermLookup(
 }
 
 function normalizeTermItem(raw: Partial<MathAcademicTerm>): MathAcademicTerm {
+  // 數學與通訊模式皆嚴格忠於講義原頁，不保留系統角色延伸或講義外範例公式
   return {
     acronym: typeof raw.acronym === "string" ? raw.acronym.trim() : "",
     termEn: typeof raw.termEn === "string" ? raw.termEn.trim() : "",
     termZh: typeof raw.termZh === "string" ? raw.termZh.trim() : "",
     explanationZh: typeof raw.explanationZh === "string" ? raw.explanationZh.trim() : "",
-    systemRoleZh: typeof raw.systemRoleZh === "string" ? raw.systemRoleZh.trim() : "",
-    exampleFormulaLatex:
-      typeof raw.exampleFormulaLatex === "string" ? raw.exampleFormulaLatex.trim() : "",
+    systemRoleZh: "",
+    exampleFormulaLatex: "",
   };
 }
 
@@ -198,7 +198,15 @@ export async function analyzeMathLectureViaProxy(params: {
     diagrams: Array.isArray(result.diagrams)
       ? result.diagrams.map((d) => normalizeDiagram(d))
       : [],
-    keyFormulas: Array.isArray(result.keyFormulas) ? result.keyFormulas : [],
+    keyFormulas: Array.isArray(result.keyFormulas)
+      ? result.keyFormulas.map((f) => ({
+          nameZh: typeof f?.nameZh === "string" ? f.nameZh.trim() : "",
+          nameEn: typeof f?.nameEn === "string" ? f.nameEn.trim() : "",
+          formulaLatex: typeof f?.formulaLatex === "string" ? f.formulaLatex.trim() : "",
+          whenToUseZh: "",
+          commonPitfallZh: "",
+        }))
+      : [],
     academicTerms: Array.isArray(result.academicTerms)
       ? result.academicTerms.map((t) => normalizeTermItem(t))
       : [],
