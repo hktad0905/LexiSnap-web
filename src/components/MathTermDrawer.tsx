@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
-import { Volume2, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { BookmarkCheck, BookmarkPlus, Volume2, X } from "lucide-react";
 import { MathText } from "./MathText";
 import { speakEnglish } from "../lib/tts";
 import type { MathAcademicTerm } from "../types/mathModels";
@@ -15,9 +15,20 @@ export interface MathTermLookupState {
 interface MathTermDrawerProps {
   state: MathTermLookupState | null;
   onClose: () => void;
+  canSaveTerm?: boolean;
+  isAlreadySaved?: boolean;
+  onSaveTerm?: (term: MathAcademicTerm) => Promise<void>;
 }
 
-export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }) => {
+export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
+  state,
+  onClose,
+  canSaveTerm = false,
+  isAlreadySaved = false,
+  onSaveTerm,
+}) => {
+  const [saving, setSaving] = useState(false);
+
   useEffect(() => {
     if (!state) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -30,11 +41,16 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }
   if (!state) return null;
 
   const displayEn = state.result?.termEn || state.queriedTerm;
+  const acronym = (state.result?.acronym ?? "").trim();
+  const systemRoleZh = (state.result?.systemRoleZh ?? "").trim();
+  const explanationZh = (state.result?.explanationZh ?? "").trim();
+  const showSeparateExplanation =
+    explanationZh.length > 0 && explanationZh !== systemRoleZh;
 
   return (
     <>
       <div className="lookup-backdrop" onClick={onClose} />
-      <div className="lookup-drawer" role="dialog" aria-label="數理專有名詞解釋">
+      <div className="lookup-drawer" role="dialog" aria-label="專有名詞與縮寫釋義">
         <div
           style={{
             display: "flex",
@@ -45,7 +61,8 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }
         >
           <div style={{ minWidth: 0 }}>
             <div className="badge-row">
-              <strong style={{ fontSize: "1.2rem" }}>{displayEn}</strong>
+              {acronym && <span className="badge comm-acronym-badge">{acronym}</span>}
+              <strong style={{ fontSize: "1.18rem" }}>{displayEn}</strong>
               {state.sourceLabel === "page" && (
                 <span className="badge badge-mastered">本頁專有名詞・秒開</span>
               )}
@@ -53,7 +70,7 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }
                 <span className="badge badge-new">已快取</span>
               )}
               {state.sourceLabel === "ai" && (
-                <span className="badge badge-cefr">AI 數理釋義</span>
+                <span className="badge badge-cefr">AI 術語釋義</span>
               )}
             </div>
             {state.result?.termZh && (
@@ -70,7 +87,34 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }
             )}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+            {canSaveTerm && state.result && onSaveTerm && (
+              <button
+                type="button"
+                className={`btn ${isAlreadySaved ? "btn-outline" : "btn-primary"}`}
+                style={{ padding: "5px 10px", fontSize: "0.8rem" }}
+                disabled={isAlreadySaved || saving}
+                onClick={async () => {
+                  if (!state.result || saving || isAlreadySaved) return;
+                  setSaving(true);
+                  try {
+                    await onSaveTerm(state.result);
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+              >
+                {isAlreadySaved ? (
+                  <>
+                    <BookmarkCheck size={14} /> 已在卡庫
+                  </>
+                ) : (
+                  <>
+                    <BookmarkPlus size={14} /> {saving ? "收錄中..." : "收錄術語卡"}
+                  </>
+                )}
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn"
@@ -100,7 +144,7 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }
             }}
           >
             <div className="spinner" />
-            <span>正在查詢「{state.queriedTerm}」的數理定義與公式...</span>
+            <span>正在查詢「{state.queriedTerm}」的定義、系統角色與代表公式...</span>
           </div>
         ) : state.error ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "6px 0" }}>
@@ -111,9 +155,15 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({ state, onClose }
           </div>
         ) : state.result ? (
           <div className="lookup-scroll">
-            {state.result.explanationZh && (
+            {systemRoleZh && (
+              <div className="comm-role-box">
+                <div className="math-sub-label">系統角色與物理意義</div>
+                <MathText text={systemRoleZh} />
+              </div>
+            )}
+            {showSeparateExplanation && (
               <div style={{ fontSize: "0.95rem", lineHeight: 1.7 }}>
-                <MathText text={state.result.explanationZh} />
+                <MathText text={explanationZh} />
               </div>
             )}
             {state.result.exampleFormulaLatex && (

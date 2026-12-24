@@ -5,18 +5,30 @@ import {
   BookOpenCheck,
   Edit3,
   Plus,
+  Radio,
   Search,
   Sigma,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
 import { MathCourseModal } from "../components/MathCourseModal";
-import type { MathCourseRow, MathLectureRow, MathProblemRow } from "../types/mathModels";
+import {
+  normalizeSubjectType,
+  SUBJECT_META,
+  type MathCourseRow,
+  type MathLectureRow,
+  type MathProblemRow,
+  type SubjectTermRow,
+  type SubjectType,
+} from "../types/mathModels";
 
 interface MathCoursesPageProps {
+  subjectType: SubjectType;
   courses: MathCourseRow[];
   lectures: MathLectureRow[];
   problems: MathProblemRow[];
+  terms: SubjectTermRow[];
   onCreateCourse: (title: string, subtitle: string, colorHex: string) => Promise<void>;
   onUpdateCourse: (
     syncId: string,
@@ -28,9 +40,11 @@ interface MathCoursesPageProps {
 }
 
 export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
+  subjectType,
   courses,
   lectures,
   problems,
+  terms,
   onCreateCourse,
   onUpdateCourse,
   onDeleteCourse,
@@ -40,54 +54,101 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
   const [showCreate, setShowCreate] = useState(false);
   const [editingCourse, setEditingCourse] = useState<MathCourseRow | null>(null);
 
+  const meta = SUBJECT_META[subjectType];
+  const prefix = meta.routePrefix;
+  const isComm = subjectType === "COMM";
+
+  const subjectCourses = useMemo(
+    () => courses.filter((c) => normalizeSubjectType(c.subject_type) === subjectType),
+    [courses, subjectType]
+  );
+
+  const courseIdSet = useMemo(
+    () => new Set(subjectCourses.map((c) => c.sync_id)),
+    [subjectCourses]
+  );
+
+  const subjectLectures = useMemo(
+    () => lectures.filter((l) => courseIdSet.has(l.course_sync_id)),
+    [lectures, courseIdSet]
+  );
+
+  const subjectProblems = useMemo(
+    () => problems.filter((p) => courseIdSet.has(p.course_sync_id)),
+    [problems, courseIdSet]
+  );
+
+  const subjectTerms = useMemo(
+    () =>
+      terms.filter(
+        (t) =>
+          normalizeSubjectType(t.subject_type) === subjectType &&
+          courseIdSet.has(t.course_sync_id)
+      ),
+    [terms, subjectType, courseIdSet]
+  );
+
   const stats = useMemo(() => {
     const now = Date.now();
-    const dueCount = problems.filter((p) => p.next_review_at <= now).length;
-    const wrongCount = problems.filter((p) => p.wrong_count > 0).length;
-    const masteredCount = problems.filter((p) => p.mastery_state === "MASTERED").length;
+    const dueCount = subjectProblems.filter((p) => p.next_review_at <= now).length;
+    const wrongCount = subjectProblems.filter((p) => p.wrong_count > 0).length;
+    const masteredCount = subjectProblems.filter((p) => p.mastery_state === "MASTERED").length;
+    const dueTermCount = subjectTerms.filter((t) => t.next_review_at <= now).length;
     return {
-      courseCount: courses.length,
-      lectureCount: lectures.length,
-      problemCount: problems.length,
+      courseCount: subjectCourses.length,
+      lectureCount: subjectLectures.length,
+      problemCount: subjectProblems.length,
+      termCount: subjectTerms.length,
       dueCount,
+      dueTermCount,
       wrongCount,
       masteredCount,
     };
-  }, [courses, lectures, problems]);
+  }, [subjectCourses, subjectLectures, subjectProblems, subjectTerms]);
 
   const filteredCourses = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return courses;
-    return courses.filter(
+    if (!q) return subjectCourses;
+    return subjectCourses.filter(
       (c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q)
     );
-  }, [courses, query]);
+  }, [subjectCourses, query]);
+
+  const SubjectIcon = isComm ? Radio : Sigma;
 
   return (
     <div>
       <div className="page-header">
         <div>
-          <h2 className="page-title">數學講義與解題複習</h2>
-          <p className="page-subtitle">
-            原文微積分／工程數學講義逐段雙語翻譯、KaTeX 公式排版、手寫算式 AI 批改與錯題複習
-          </p>
+          <h2 className="page-title">{meta.hubTitle}</h2>
+          <p className="page-subtitle">{meta.hubSubtitle}</p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {problems.length > 0 && (
+          {subjectProblems.length > 0 && (
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => navigate("/math/review?mode=DUE")}
+              onClick={() => navigate(`${prefix}/review?mode=DUE`)}
             >
               <BookOpenCheck size={16} />
               開始複習{stats.dueCount > 0 ? `（${stats.dueCount}）` : ""}
+            </button>
+          )}
+          {isComm && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => navigate(`${prefix}/review?tab=terms&mode=DUE`)}
+            >
+              <Sparkles size={16} />
+              縮寫術語測驗{stats.dueTermCount > 0 ? `（${stats.dueTermCount}）` : ""}
             </button>
           )}
           {stats.wrongCount > 0 && (
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => navigate("/math/review?mode=WRONG")}
+              onClick={() => navigate(`${prefix}/review?mode=WRONG`)}
             >
               <AlertCircle size={16} />
               錯題專攻（{stats.wrongCount}）
@@ -100,7 +161,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => navigate("/math/upload")}
+            onClick={() => navigate(`${prefix}/upload`)}
           >
             <Upload size={16} />
             匯入講義／PDF
@@ -113,8 +174,21 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
           <div className="stat-value">{stats.dueCount}</div>
           <div className="stat-label">今日待複習題目</div>
         </div>
+        {isComm && (
+          <div
+            className="stat-card"
+            style={{ cursor: "pointer" }}
+            onClick={() => navigate(`${prefix}/review?tab=terms&mode=DUE`)}
+          >
+            <div className="stat-value">{stats.dueTermCount}</div>
+            <div className="stat-label">待複習縮寫術語（共 {stats.termCount} 張）</div>
+          </div>
+        )}
         <div className="stat-card">
-          <div className="stat-value" style={{ color: stats.wrongCount > 0 ? "var(--danger)" : undefined }}>
+          <div
+            className="stat-value"
+            style={{ color: stats.wrongCount > 0 ? "var(--danger)" : undefined }}
+          >
             {stats.wrongCount}
           </div>
           <div className="stat-label">累積錯題本</div>
@@ -129,7 +203,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
         </div>
       </div>
 
-      {courses.length > 0 && (
+      {subjectCourses.length > 0 && (
         <div style={{ position: "relative", marginBottom: 18, maxWidth: 420 }}>
           <Search
             size={17}
@@ -153,14 +227,18 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
 
       {filteredCourses.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "48px 20px" }}>
-          <Sigma size={44} color="var(--primary)" />
+          <SubjectIcon size={44} color="var(--primary)" />
           <h3 style={{ margin: "12px 0 6px" }}>
-            {query ? "找不到符合條件的數學課程" : "尚未建立任何數學課程講義本"}
+            {query
+              ? `找不到符合條件的${meta.shortTitle}課程`
+              : `尚未建立任何${meta.shortTitle}課程講義本`}
           </h3>
           <p style={{ color: "var(--text-muted)", marginBottom: 18 }}>
             {query
               ? "請嘗試其他關鍵字。"
-              : "建立一門課程（例如「微積分 (一) Calculus I」），再匯入英文講義照片或 PDF 頁碼，即可自動逐段翻譯並收錄習題！"}
+              : isComm
+                ? "建立一門課程（例如「通訊系統導論 Communication Systems」），匯入原文投影片或 PDF 後即可自動拆解方塊圖與頻譜、收錄縮寫卡並生成觀念選擇題！"
+                : "建立一門課程（例如「微積分 (一) Calculus I」），再匯入英文講義照片或 PDF 頁碼，即可自動逐段翻譯並收錄習題！"}
           </p>
           {!query && (
             <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
@@ -169,12 +247,12 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
                 className="btn btn-primary"
                 onClick={() => setShowCreate(true)}
               >
-                <Plus size={16} /> 新增第一門數學課程
+                <Plus size={16} /> 新增第一門{meta.shortTitle}課程
               </button>
               <button
                 type="button"
                 className="btn btn-outline"
-                onClick={() => navigate("/math/upload")}
+                onClick={() => navigate(`${prefix}/upload`)}
               >
                 <Upload size={16} /> 直接匯入講義／PDF
               </button>
@@ -184,8 +262,13 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
       ) : (
         <div className="book-grid">
           {filteredCourses.map((course) => {
-            const courseLectures = lectures.filter((l) => l.course_sync_id === course.sync_id);
-            const courseProblems = problems.filter((p) => p.course_sync_id === course.sync_id);
+            const courseLectures = subjectLectures.filter(
+              (l) => l.course_sync_id === course.sync_id
+            );
+            const courseProblems = subjectProblems.filter(
+              (p) => p.course_sync_id === course.sync_id
+            );
+            const courseTerms = subjectTerms.filter((t) => t.course_sync_id === course.sync_id);
             const courseWrong = courseProblems.filter((p) => p.wrong_count > 0).length;
             const mastered = courseProblems.filter((p) => p.mastery_state === "MASTERED").length;
             const ratio =
@@ -195,13 +278,13 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
               <div
                 key={course.sync_id}
                 className="card book-card"
-                onClick={() => navigate(`/math/courses/${course.sync_id}`)}
+                onClick={() => navigate(`${prefix}/courses/${course.sync_id}`)}
               >
                 <div
                   className="book-spine"
-                  style={{ background: course.cover_color_hex || "#213037" }}
+                  style={{ background: course.cover_color_hex || meta.defaultCoverHex }}
                 >
-                  <Sigma size={24} />
+                  <SubjectIcon size={24} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
@@ -245,7 +328,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
                           e.stopPropagation();
                           if (
                             !window.confirm(
-                              `確定刪除「${course.title}」及其底下所有講義與數學題目？`
+                              `確定刪除「${course.title}」及其底下所有講義、題目${isComm ? "與縮寫術語卡" : ""}？`
                             )
                           ) {
                             return;
@@ -272,6 +355,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
                   )}
                   <div style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 6 }}>
                     {courseLectures.length} 頁講義 ・ {courseProblems.length} 題題庫
+                    {isComm ? ` ・ ${courseTerms.length} 張縮寫卡` : ""}
                     {courseWrong > 0 ? ` ・ ${courseWrong} 題錯題` : ""}
                   </div>
                   <div
@@ -300,7 +384,8 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
 
       {showCreate && (
         <MathCourseModal
-          titleText="新增數學課程"
+          subjectType={subjectType}
+          titleText={`新增${meta.shortTitle}課程`}
           confirmLabel="建立課程"
           onClose={() => setShowCreate(false)}
           onSubmit={onCreateCourse}
@@ -309,7 +394,8 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
 
       {editingCourse && (
         <MathCourseModal
-          titleText="編輯數學課程"
+          subjectType={subjectType}
+          titleText={`編輯${meta.shortTitle}課程`}
           confirmLabel="儲存修改"
           initialTitle={editingCourse.title}
           initialSubtitle={editingCourse.subtitle}

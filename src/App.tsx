@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { Layout } from "./components/Layout";
 import { clearWebLookupCache } from "./lib/aiClient";
 import { clearWebMathLookupCache } from "./lib/mathAiClient";
 import {
+  addSingleSubjectTermRemote,
   createMathCourseRemote,
   fetchLatestMathUpdatedAt,
   fetchMathLibrary,
@@ -13,9 +14,12 @@ import {
   softDeleteMathCourseRemote,
   softDeleteMathLectureRemote,
   softDeleteMathProblemRemote,
+  softDeleteSubjectTermRemote,
   submitMathProblemReviewRemote,
+  submitTermReviewRemote,
   updateMathCourseRemote,
   updateMathProblemRemote,
+  updateSubjectTermRemote,
 } from "./lib/mathSyncService";
 import { clearSignedUrlCache, supabase } from "./lib/supabase";
 import {
@@ -44,7 +48,15 @@ import { NoteDetailPage } from "./pages/NoteDetailPage";
 import { ReviewQuizPage } from "./pages/ReviewQuizPage";
 import { UploadAnalyzePage } from "./pages/UploadAnalyzePage";
 import { VocabPage } from "./pages/VocabPage";
-import type { MathCourseRow, MathLectureRow, MathProblemRow } from "./types/mathModels";
+import {
+  normalizeSubjectType,
+  SUBJECT_META,
+  type MathCourseRow,
+  type MathLectureRow,
+  type MathProblemRow,
+  type SubjectTermRow,
+  type SubjectType,
+} from "./types/mathModels";
 import type { BookRow, ReadingNoteRow, SuggestedVocab, VocabEntryRow } from "./types/models";
 
 export const App: React.FC = () => {
@@ -56,6 +68,7 @@ export const App: React.FC = () => {
   const [mathCourses, setMathCourses] = useState<MathCourseRow[]>([]);
   const [mathLectures, setMathLectures] = useState<MathLectureRow[]>([]);
   const [mathProblems, setMathProblems] = useState<MathProblemRow[]>([]);
+  const [subjectTerms, setSubjectTerms] = useState<SubjectTermRow[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
@@ -69,6 +82,7 @@ export const App: React.FC = () => {
     setMathCourses([]);
     setMathLectures([]);
     setMathProblems([]);
+    setSubjectTerms([]);
     lastRemoteUpdatedAtRef.current = 0;
     clearSignedUrlCache();
     clearWebLookupCache();
@@ -123,11 +137,13 @@ export const App: React.FC = () => {
           setMathCourses(mathRes.data.courses);
           setMathLectures(mathRes.data.lectures);
           setMathProblems(mathRes.data.problems);
+          setSubjectTerms(mathRes.data.terms);
           snapshotMax = Math.max(
             snapshotMax,
             ...mathRes.data.courses.map((c) => c.updated_at),
             ...mathRes.data.lectures.map((l) => l.updated_at),
-            ...mathRes.data.problems.map((p) => p.updated_at)
+            ...mathRes.data.problems.map((p) => p.updated_at),
+            ...mathRes.data.terms.map((t) => t.updated_at)
           );
         }
 
@@ -139,11 +155,15 @@ export const App: React.FC = () => {
         );
         if (!mathRes.ok && !silent) {
           showToast(
-            mathRes.err instanceof Error ? `數學資料同步失敗：${mathRes.err.message}` : "數學資料同步失敗"
+            mathRes.err instanceof Error
+              ? `學科講義資料同步失敗：${mathRes.err.message}`
+              : "學科講義資料同步失敗"
           );
         } else if (!bookRes.ok && !silent) {
           showToast(
-            bookRes.err instanceof Error ? `書架資料同步失敗：${bookRes.err.message}` : "書架資料同步失敗"
+            bookRes.err instanceof Error
+              ? `書架資料同步失敗：${bookRes.err.message}`
+              : "書架資料同步失敗"
           );
         } else if (customToast) {
           showToast(customToast);
@@ -187,7 +207,7 @@ export const App: React.FC = () => {
     }
   }, [session, refreshAll, clearAccountStateAndCaches]);
 
-  // 網頁開啟期間自動偵測手機端新上傳／修改／刪除的資料（每 10 秒＋切回分頁即時檢查，涵蓋英文書與數學講義）
+  // 網頁開啟期間自動偵測手機端新上傳／修改／刪除的資料（涵蓋英文書、數學、通訊講義與縮寫術語 9 表）
   useEffect(() => {
     const uid = session?.user.id;
     if (!uid) return;
@@ -233,6 +253,14 @@ export const App: React.FC = () => {
     };
   }, [session?.user.id, refreshAll]);
 
+  const courseSubjectMap = useMemo(
+    () =>
+      new Map<string, SubjectType>(
+        mathCourses.map((c) => [c.sync_id, normalizeSubjectType(c.subject_type)])
+      ),
+    [mathCourses]
+  );
+
   if (!authReady) {
     return (
       <div className="auth-page">
@@ -249,7 +277,276 @@ export const App: React.FC = () => {
   const userEmail = session.user.email ?? "已登入帳號";
   const now = Date.now();
   const dueCount = vocab.filter((v) => v.next_review_at <= now).length;
-  const mathDueCount = mathProblems.filter((p) => p.next_review_at <= now).length;
+  const mathDueCount = mathProblems.filter(
+    (p) => (courseSubjectMap.get(p.course_sync_id) ?? "MATH") === "MATH" && p.next_review_at <= now
+  ).length;
+  const commProblemDueCount = mathProblems.filter(
+    (p) => courseSubjectMap.get(p.course_sync_id) === "COMM" && p.next_review_at <= now
+  ).length;
+  const commTermDueCount = subjectTerms.filter(
+    (t) =>
+      normalizeSubjectType(t.subject_type) === "COMM" &&
+      courseSubjectMap.get(t.course_sync_id) === "COMM" &&
+      t.next_review_at <= now
+  ).length;
+  const commDueCount = commProblemDueCount + commTermDueCount;
+
+  const renderSubjectRoutes = (subjectType: SubjectType) => {
+    const meta = SUBJECT_META[subjectType];
+    const prefix = meta.routePrefix;
+
+    return (
+      <>
+        <Route
+          path={prefix}
+          element={
+            <MathCoursesPage
+              subjectType={subjectType}
+              courses={mathCourses}
+              lectures={mathLectures}
+              problems={mathProblems}
+              terms={subjectTerms}
+              onCreateCourse={async (title, subtitle, colorHex) => {
+                await createMathCourseRemote({
+                  userId,
+                  title,
+                  subtitle,
+                  coverColorHex: colorHex,
+                  subjectType,
+                });
+                await refreshAll(true);
+                showToast(`已建立${meta.shortTitle}課程「${title}」`);
+              }}
+              onUpdateCourse={async (syncId, title, subtitle, colorHex) => {
+                await updateMathCourseRemote(syncId, {
+                  title,
+                  subtitle,
+                  coverColorHex: colorHex,
+                });
+                await refreshAll(true);
+                showToast(`已更新${meta.shortTitle}課程資訊`);
+              }}
+              onDeleteCourse={async (syncId) => {
+                await softDeleteMathCourseRemote(syncId);
+                await refreshAll(true);
+                showToast(`已刪除${meta.shortTitle}課程（將同步至手機）`);
+              }}
+            />
+          }
+        />
+        <Route
+          path={`${prefix}/upload`}
+          element={
+            <MathUploadPage
+              userId={userId}
+              subjectType={subjectType}
+              courses={mathCourses}
+              onCreateCourse={async (title, subtitle, colorHex) => {
+                const created = await createMathCourseRemote({
+                  userId,
+                  title,
+                  subtitle,
+                  coverColorHex: colorHex,
+                  subjectType,
+                });
+                await refreshAll(true);
+                return created;
+              }}
+              onSaveRemote={saveAnalyzedMathLectureRemote}
+              onSaved={async (_courseId, _lectureId, addedProblemCount, addedTermCount) => {
+                await refreshAll(true);
+                const parts: string[] = [`已儲存${meta.shortTitle}講義`];
+                if (addedProblemCount > 0) parts.push(`收錄 ${addedProblemCount} 題`);
+                if (addedTermCount > 0) parts.push(`新增 ${addedTermCount} 張縮寫卡`);
+                showToast(`${parts.join("，")}至雲端！`);
+              }}
+            />
+          }
+        />
+        <Route
+          path={`${prefix}/courses/:courseId`}
+          element={
+            <MathCourseDetailPage
+              subjectType={subjectType}
+              courses={mathCourses}
+              lectures={mathLectures}
+              problems={mathProblems}
+              terms={subjectTerms}
+              onUpdateCourse={async (syncId, title, subtitle, colorHex) => {
+                await updateMathCourseRemote(syncId, {
+                  title,
+                  subtitle,
+                  coverColorHex: colorHex,
+                });
+                await refreshAll(true);
+                showToast(`已更新${meta.shortTitle}課程資訊`);
+              }}
+              onDeleteCourse={async (syncId) => {
+                await softDeleteMathCourseRemote(syncId);
+                await refreshAll(true);
+                showToast(`已刪除${meta.shortTitle}課程（將同步至手機）`);
+              }}
+              onDeleteLecture={async (lectureSyncId) => {
+                await softDeleteMathLectureRemote(lectureSyncId);
+                await refreshAll(true);
+                showToast("已刪除講義頁（已收錄題目與術語卡將保留）");
+              }}
+              onToggleProblemStar={async (prob) => {
+                await updateMathProblemRemote(prob.sync_id, { is_starred: !prob.is_starred });
+                await refreshAll(true);
+              }}
+              onDeleteProblem={async (problemSyncId) => {
+                await softDeleteMathProblemRemote(problemSyncId);
+                await refreshAll(true);
+                showToast("已刪除題目");
+              }}
+              onToggleTermStar={async (term) => {
+                await updateSubjectTermRemote(term.sync_id, { is_starred: !term.is_starred });
+                await refreshAll(true);
+              }}
+              onDeleteTerm={async (termSyncId) => {
+                await softDeleteSubjectTermRemote(termSyncId);
+                await refreshAll(true);
+                showToast("已刪除縮寫術語卡");
+              }}
+            />
+          }
+        />
+        <Route
+          path={`${prefix}/courses/:courseId/lectures/:lectureId`}
+          element={
+            <MathLectureDetailPage
+              subjectType={subjectType}
+              courses={mathCourses}
+              lectures={mathLectures}
+              problems={mathProblems}
+              terms={subjectTerms}
+              onDeleteLecture={async (lectureSyncId) => {
+                await softDeleteMathLectureRemote(lectureSyncId);
+                await refreshAll(true);
+                showToast("已刪除講義頁");
+              }}
+              onSaveTerm={async (courseSyncId, lectureSyncId, term) => {
+                const inserted = await addSingleSubjectTermRemote({
+                  userId,
+                  courseSyncId,
+                  lectureSyncId,
+                  subjectType,
+                  term,
+                });
+                await refreshAll(true);
+                showToast(
+                  inserted
+                    ? `已將「${term.acronym || term.termEn}」收錄至縮寫術語卡庫！`
+                    : "此縮寫術語已在課程卡庫中"
+                );
+              }}
+            />
+          }
+        />
+        <Route
+          path={`${prefix}/problems/:problemId`}
+          element={
+            <MathProblemStudyPage
+              subjectType={subjectType}
+              courses={mathCourses}
+              lectures={mathLectures}
+              problems={mathProblems}
+              onToggleStar={async (prob) => {
+                await updateMathProblemRemote(prob.sync_id, { is_starred: !prob.is_starred });
+                await refreshAll(true);
+              }}
+              onDeleteProblem={async (problemSyncId) => {
+                await softDeleteMathProblemRemote(problemSyncId);
+                await refreshAll(true);
+                showToast("已刪除題目");
+              }}
+              onSaveVariant={async (courseSyncId, sourceProblemSyncId, variant) => {
+                await saveStandaloneMathProblemRemote({
+                  userId,
+                  courseSyncId,
+                  sourceProblemSyncId,
+                  problem: variant,
+                });
+                await refreshAll(true);
+                showToast("已將 AI 變題收藏至課程題庫！");
+              }}
+              onSubmitReview={async (targetProblem, payload) => {
+                const { updatedProblem, schedule } = await submitMathProblemReviewRemote({
+                  userId,
+                  problem: targetProblem,
+                  rating: payload.rating,
+                  hintsUsed: payload.hintsUsed,
+                  gradingVerdict: payload.gradingVerdict,
+                  errorSummaryZh: payload.errorSummaryZh,
+                });
+                setMathProblems((prev) =>
+                  prev.map((item) =>
+                    item.sync_id === updatedProblem.sync_id ? updatedProblem : item
+                  )
+                );
+                return schedule;
+              }}
+            />
+          }
+        />
+        <Route
+          path={`${prefix}/review`}
+          element={
+            <MathReviewPage
+              subjectType={subjectType}
+              courses={mathCourses}
+              problems={mathProblems}
+              terms={subjectTerms}
+              onToggleStar={async (prob) => {
+                await updateMathProblemRemote(prob.sync_id, { is_starred: !prob.is_starred });
+                await refreshAll(true);
+              }}
+              onSaveVariant={async (courseSyncId, sourceProblemSyncId, variant) => {
+                await saveStandaloneMathProblemRemote({
+                  userId,
+                  courseSyncId,
+                  sourceProblemSyncId,
+                  problem: variant,
+                });
+                await refreshAll(true);
+                showToast("已將 AI 變題收藏至課程題庫！");
+              }}
+              onSubmitReview={async (targetProblem, payload) => {
+                const res = await submitMathProblemReviewRemote({
+                  userId,
+                  problem: targetProblem,
+                  rating: payload.rating,
+                  hintsUsed: payload.hintsUsed,
+                  gradingVerdict: payload.gradingVerdict,
+                  errorSummaryZh: payload.errorSummaryZh,
+                });
+                setMathProblems((prev) =>
+                  prev.map((item) =>
+                    item.sync_id === res.updatedProblem.sync_id ? res.updatedProblem : item
+                  )
+                );
+                return res;
+              }}
+              onSubmitTermReview={async (targetTerm, rating) => {
+                const res = await submitTermReviewRemote({
+                  userId,
+                  term: targetTerm,
+                  rating,
+                });
+                setSubjectTerms((prev) =>
+                  prev.map((item) =>
+                    item.sync_id === res.updatedTerm.sync_id ? res.updatedTerm : item
+                  )
+                );
+                return res;
+              }}
+            />
+          }
+        />
+      </>
+    );
+  };
 
   return (
     <HashRouter>
@@ -258,6 +555,7 @@ export const App: React.FC = () => {
         userEmail={userEmail}
         dueCount={dueCount}
         mathDueCount={mathDueCount}
+        commDueCount={commDueCount}
         isRefreshing={refreshing}
         onRefresh={() => void refreshAll(false)}
         onSignOut={async () => {
@@ -409,202 +707,11 @@ export const App: React.FC = () => {
             }
           />
 
-          {/* ===== 數學講義與解題複習分區 ===== */}
-          <Route
-            path="/math"
-            element={
-              <MathCoursesPage
-                courses={mathCourses}
-                lectures={mathLectures}
-                problems={mathProblems}
-                onCreateCourse={async (title, subtitle, colorHex) => {
-                  await createMathCourseRemote({
-                    userId,
-                    title,
-                    subtitle,
-                    coverColorHex: colorHex,
-                  });
-                  await refreshAll(true);
-                  showToast(`已建立數學課程「${title}」`);
-                }}
-                onUpdateCourse={async (syncId, title, subtitle, colorHex) => {
-                  await updateMathCourseRemote(syncId, {
-                    title,
-                    subtitle,
-                    coverColorHex: colorHex,
-                  });
-                  await refreshAll(true);
-                  showToast("已更新數學課程資訊");
-                }}
-                onDeleteCourse={async (syncId) => {
-                  await softDeleteMathCourseRemote(syncId);
-                  await refreshAll(true);
-                  showToast("已刪除數學課程（將同步至手機）");
-                }}
-              />
-            }
-          />
-          <Route
-            path="/math/upload"
-            element={
-              <MathUploadPage
-                userId={userId}
-                courses={mathCourses}
-                onCreateCourse={async (title, subtitle, colorHex) => {
-                  const created = await createMathCourseRemote({
-                    userId,
-                    title,
-                    subtitle,
-                    coverColorHex: colorHex,
-                  });
-                  await refreshAll(true);
-                  return created;
-                }}
-                onSaveRemote={saveAnalyzedMathLectureRemote}
-                onSaved={async (_courseId, _lectureId, addedProblemCount) => {
-                  await refreshAll(true);
-                  showToast(`已儲存數學講義並收錄 ${addedProblemCount} 道題目至雲端！`);
-                }}
-              />
-            }
-          />
-          <Route
-            path="/math/courses/:courseId"
-            element={
-              <MathCourseDetailPage
-                courses={mathCourses}
-                lectures={mathLectures}
-                problems={mathProblems}
-                onUpdateCourse={async (syncId, title, subtitle, colorHex) => {
-                  await updateMathCourseRemote(syncId, {
-                    title,
-                    subtitle,
-                    coverColorHex: colorHex,
-                  });
-                  await refreshAll(true);
-                  showToast("已更新數學課程資訊");
-                }}
-                onDeleteCourse={async (syncId) => {
-                  await softDeleteMathCourseRemote(syncId);
-                  await refreshAll(true);
-                  showToast("已刪除數學課程（將同步至手機）");
-                }}
-                onDeleteLecture={async (lectureSyncId) => {
-                  await softDeleteMathLectureRemote(lectureSyncId);
-                  await refreshAll(true);
-                  showToast("已刪除講義頁（已收錄題目將保留）");
-                }}
-                onToggleProblemStar={async (prob) => {
-                  await updateMathProblemRemote(prob.sync_id, { is_starred: !prob.is_starred });
-                  await refreshAll(true);
-                }}
-                onDeleteProblem={async (problemSyncId) => {
-                  await softDeleteMathProblemRemote(problemSyncId);
-                  await refreshAll(true);
-                  showToast("已刪除數學題目");
-                }}
-              />
-            }
-          />
-          <Route
-            path="/math/courses/:courseId/lectures/:lectureId"
-            element={
-              <MathLectureDetailPage
-                courses={mathCourses}
-                lectures={mathLectures}
-                problems={mathProblems}
-                onDeleteLecture={async (lectureSyncId) => {
-                  await softDeleteMathLectureRemote(lectureSyncId);
-                  await refreshAll(true);
-                  showToast("已刪除講義頁");
-                }}
-              />
-            }
-          />
-          <Route
-            path="/math/problems/:problemId"
-            element={
-              <MathProblemStudyPage
-                courses={mathCourses}
-                lectures={mathLectures}
-                problems={mathProblems}
-                onToggleStar={async (prob) => {
-                  await updateMathProblemRemote(prob.sync_id, { is_starred: !prob.is_starred });
-                  await refreshAll(true);
-                }}
-                onDeleteProblem={async (problemSyncId) => {
-                  await softDeleteMathProblemRemote(problemSyncId);
-                  await refreshAll(true);
-                  showToast("已刪除數學題目");
-                }}
-                onSaveVariant={async (courseSyncId, sourceProblemSyncId, variant) => {
-                  await saveStandaloneMathProblemRemote({
-                    userId,
-                    courseSyncId,
-                    sourceProblemSyncId,
-                    problem: variant,
-                  });
-                  await refreshAll(true);
-                  showToast("已將 AI 變題收藏至課程題庫！");
-                }}
-                onSubmitReview={async (targetProblem, payload) => {
-                  const { updatedProblem, schedule } = await submitMathProblemReviewRemote({
-                    userId,
-                    problem: targetProblem,
-                    rating: payload.rating,
-                    hintsUsed: payload.hintsUsed,
-                    gradingVerdict: payload.gradingVerdict,
-                    errorSummaryZh: payload.errorSummaryZh,
-                  });
-                  setMathProblems((prev) =>
-                    prev.map((item) =>
-                      item.sync_id === updatedProblem.sync_id ? updatedProblem : item
-                    )
-                  );
-                  return schedule;
-                }}
-              />
-            }
-          />
-          <Route
-            path="/math/review"
-            element={
-              <MathReviewPage
-                courses={mathCourses}
-                problems={mathProblems}
-                onToggleStar={async (prob) => {
-                  await updateMathProblemRemote(prob.sync_id, { is_starred: !prob.is_starred });
-                  await refreshAll(true);
-                }}
-                onSaveVariant={async (courseSyncId, sourceProblemSyncId, variant) => {
-                  await saveStandaloneMathProblemRemote({
-                    userId,
-                    courseSyncId,
-                    sourceProblemSyncId,
-                    problem: variant,
-                  });
-                  await refreshAll(true);
-                  showToast("已將 AI 變題收藏至課程題庫！");
-                }}
-                onSubmitReview={async (targetProblem, payload) => {
-                  const res = await submitMathProblemReviewRemote({
-                    userId,
-                    problem: targetProblem,
-                    rating: payload.rating,
-                    hintsUsed: payload.hintsUsed,
-                    gradingVerdict: payload.gradingVerdict,
-                    errorSummaryZh: payload.errorSummaryZh,
-                  });
-                  setMathProblems((prev) =>
-                    prev.map((item) =>
-                      item.sync_id === res.updatedProblem.sync_id ? res.updatedProblem : item
-                    )
-                  );
-                  return res;
-                }}
-              />
-            }
-          />
+          {/* ===== 數學專區 (/math/*) ===== */}
+          {renderSubjectRoutes("MATH")}
+
+          {/* ===== 通訊導論專區 (/comm/*) ===== */}
+          {renderSubjectRoutes("COMM")}
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

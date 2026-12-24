@@ -87,13 +87,14 @@ select {
   flex-shrink: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  padding: 24px 16px;
+  padding: 20px 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .brand-header {
@@ -1487,5 +1488,441 @@ select {
 @media (max-width: 720px) {
   .math-rating-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ===== v2.1.0 Multi-Subject & Comm Systems Hub Styling ===== */
+.subject-tab-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.subject-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.94rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.subject-tab-btn:hover:not(.active) {
+  background: var(--surface-variant);
+  color: var(--text);
+}
+
+.subject-tab-btn.active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.badge-comm-mcq {
+  background: #e2e8ff;
+  color: #1e3a8a;
+}
+
+[data-theme="dark"] .badge-comm-mcq {
+  background: #23335f;
+  color: #cddbff;
+}
+
+.comm-acronym-badge {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: var(--font-mono);
+  letter-spacing: 0.03em;
+  padding: 3px 9px;
+}
+
+.comm-role-box {
+  background: var(--surface-low);
+  border-left: 3px solid var(--primary);
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-size: 0.92rem;
+}
+
+/* ===== Comm System Diagram & Signal Flow Chain ===== */
+.comm-diagram-card {
+  display: grid;
+  gap: 14px;
+  border-left: 4px solid var(--primary);
+}
+
+.comm-diagram-header {
+  display: grid;
+  gap: 2px;
+}
+
+.comm-diagram-badge {
+  display: inline-flex;
+  align-items: center;
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+}
+
+.comm-diagram-badge.type-spectrum {
+  background: var(--tertiary-soft);
+  color: var(--tertiary-on-soft);
+}
+
+.comm-diagram-badge.type-waveform {
+  background: var(--secondary-soft);
+  color: var(--secondary-on-soft);
+}
+
+.comm-diagram-badge.type-constellation {
+  background: #ede1f0;
+  color: #4f2559;
+}
+
+[data-theme="dark"] .comm-diagram-badge.type-constellation {
+  background: #47284f;
+  color: #f0d7f7;
+}
+
+.comm-diagram-badge.type-comparison {
+  background: #e2e8ff;
+  color: #1e3a8a;
+}
+
+[data-theme="dark"] .comm-diagram-badge.type-comparison {
+  background: #23335f;
+  color: #cddbff;
+}
+
+.comm-signal-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.comm-signal-stage {
+  flex: 1 1 220px;
+  min-width: 210px;
+  max-width: 340px;
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 14px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.comm-stage-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.comm-stage-io {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 9px;
+  padding: 6px 9px;
+  font-size: 0.86rem;
+  overflow-x: auto;
+}
+
+.comm-stage-io.is-output {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--primary-soft) 35%, var(--surface));
+}
+
+.comm-io-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.comm-stage-io.is-output .comm-io-tag {
+  color: var(--primary);
+}
+
+.comm-io-math {
+  flex: 1;
+  min-width: 0;
+}
+
+.comm-stage-op {
+  font-size: 0.87rem;
+  color: var(--text);
+  line-height: 1.55;
+  flex: 1;
+}
+
+.comm-stage-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  flex-shrink: 0;
+  padding: 0 2px;
+}
+
+.comm-domain-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.comm-domain-box {
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 0.9rem;
+}
+
+.comm-domain-box.is-freq {
+  background: color-mix(in srgb, var(--tertiary-soft) 35%, var(--surface));
+  border-color: color-mix(in srgb, var(--tertiary-on-soft) 22%, var(--border));
+}
+
+.comm-domain-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin-bottom: 5px;
+}
+
+.comm-domain-box.is-freq .comm-domain-title {
+  color: var(--tertiary-on-soft);
+}
+
+.comm-insight-box {
+  background: var(--secondary-soft);
+  color: var(--secondary-on-soft);
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 0.91rem;
+}
+
+.comm-insight-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+/* ===== Comparison Matrix Table ===== */
+.comm-table-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.comm-table-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
+}
+
+.comm-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.comm-comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  min-width: 420px;
+}
+
+.comm-comparison-table th,
+.comm-comparison-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.comm-comparison-table th:last-child,
+.comm-comparison-table td:last-child {
+  border-right: none;
+}
+
+.comm-comparison-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.comm-comparison-table thead th {
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+  font-weight: 700;
+}
+
+.comm-comparison-table tbody tr:nth-child(even) {
+  background: var(--surface-low);
+}
+
+.comm-comparison-table .math-rich-text,
+.mcq-option-body .math-rich-text,
+.mcq-rationale-box .math-rich-text {
+  line-height: 1.55;
+}
+
+/* ===== Interactive Concept MCQ Options & Rationales ===== */
+.mcq-options-list {
+  display: grid;
+  gap: 10px;
+}
+
+.mcq-option-card {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.mcq-option-card:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface-low);
+  transform: translateY(-1px);
+}
+
+.mcq-option-card:disabled {
+  cursor: default;
+}
+
+.mcq-option-card.correct {
+  border: 2px solid var(--primary);
+  background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface));
+}
+
+.mcq-option-card.correct .quiz-option-letter {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.mcq-option-card.wrong {
+  border: 2px solid var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface));
+}
+
+.mcq-option-card.wrong .quiz-option-letter {
+  background: var(--danger);
+  color: #fff;
+}
+
+.mcq-option-card.revealed {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+.mcq-option-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.mcq-option-body {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.mcq-rationale-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.mcq-rationale-box.is-correct {
+  background: var(--primary-soft);
+  color: var(--primary-on-soft);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+.mcq-rationale-tag {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.mcq-rationale-box.is-correct .mcq-rationale-tag {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.mcq-verdict-banner.is-correct {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-on-soft);
+}
+
+.mcq-verdict-banner.is-wrong {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.math-rating-btn.is-selected-rating {
+  box-shadow: 0 0 0 2.5px var(--text);
+}
+
+@media (max-width: 720px) {
+  .comm-domain-grid,
+  .subject-tab-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .comm-signal-stage {
+    max-width: none;
+  }
+
+  .comm-stage-arrow {
+    width: 100%;
+    transform: rotate(90deg);
+    padding: 2px 0;
   }
 }

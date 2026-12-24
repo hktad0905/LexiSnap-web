@@ -1,10 +1,15 @@
 import React, { useState } from "react";
 import { Check } from "lucide-react";
-import { MATH_COURSE_PALETTE } from "../types/mathModels";
+import {
+  MATH_COURSE_PALETTE,
+  SUBJECT_META,
+  type SubjectType,
+} from "../types/mathModels";
 
 interface MathCourseModalProps {
   titleText: string;
   confirmLabel: string;
+  subjectType?: SubjectType;
   initialTitle?: string;
   initialSubtitle?: string;
   initialColor?: string;
@@ -15,15 +20,17 @@ interface MathCourseModalProps {
 export const MathCourseModal: React.FC<MathCourseModalProps> = ({
   titleText,
   confirmLabel,
+  subjectType = "MATH",
   initialTitle = "",
   initialSubtitle = "",
-  initialColor = MATH_COURSE_PALETTE[0],
+  initialColor,
   onClose,
   onSubmit,
 }) => {
+  const meta = SUBJECT_META[subjectType];
   const [title, setTitle] = useState(initialTitle);
   const [subtitle, setSubtitle] = useState(initialSubtitle);
-  const [color, setColor] = useState(initialColor);
+  const [color, setColor] = useState(initialColor || meta.defaultCoverHex);
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -49,7 +56,7 @@ export const MathCourseModal: React.FC<MathCourseModalProps> = ({
               className="input"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="例如：微積分 (一) Calculus I"
+              placeholder={meta.coursePlaceholderTitle}
               required
             />
           </label>
@@ -61,7 +68,7 @@ export const MathCourseModal: React.FC<MathCourseModalProps> = ({
               className="input"
               value={subtitle}
               onChange={(e) => setSubtitle(e.target.value)}
-              placeholder="例如：Stewart 9e ・ 114 上學期教授講義"
+              placeholder={meta.coursePlaceholderSubtitle}
             />
           </label>
           <div>

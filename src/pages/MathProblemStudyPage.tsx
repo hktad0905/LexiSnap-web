@@ -7,14 +7,17 @@ import {
 } from "../components/MathProblemWorkbench";
 import { problemRowToExtracted } from "../lib/mathSyncService";
 import type { SrsScheduleResult } from "../lib/quizEngine";
-import type {
-  ExtractedMathProblem,
-  MathCourseRow,
-  MathLectureRow,
-  MathProblemRow,
+import {
+  SUBJECT_META,
+  type ExtractedMathProblem,
+  type MathCourseRow,
+  type MathLectureRow,
+  type MathProblemRow,
+  type SubjectType,
 } from "../types/mathModels";
 
 interface MathProblemStudyPageProps {
+  subjectType: SubjectType;
   courses: MathCourseRow[];
   lectures: MathLectureRow[];
   problems: MathProblemRow[];
@@ -32,6 +35,7 @@ interface MathProblemStudyPageProps {
 }
 
 export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
+  subjectType,
   courses,
   lectures,
   problems,
@@ -42,6 +46,9 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
 }) => {
   const { problemId } = useParams();
   const navigate = useNavigate();
+  const meta = SUBJECT_META[subjectType];
+  const prefix = meta.routePrefix;
+
   const [submitting, setSubmitting] = useState(false);
   const [lastScheduleNote, setLastScheduleNote] = useState<string | null>(null);
 
@@ -66,9 +73,9 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
   if (!problem || !extracted) {
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
-        <p>找不到這道數學題目，可能已被刪除。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate("/math")}>
-          返回數學講義
+        <p>找不到這道{meta.shortTitle}題目，可能已被刪除。</p>
+        <button type="button" className="btn btn-outline" onClick={() => navigate(prefix)}>
+          返回{meta.shortTitle}講義
         </button>
       </div>
     );
@@ -82,13 +89,15 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
             type="button"
             className="icon-btn"
             onClick={() =>
-              navigate(course ? `/math/courses/${course.sync_id}` : "/math")
+              navigate(course ? `${prefix}/courses/${course.sync_id}` : prefix)
             }
           >
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h2 className="page-title">{problem.problem_label || "數學題目深度練習"}</h2>
+            <h2 className="page-title">
+              {problem.problem_label || `${meta.shortTitle}題目深度練習`}
+            </h2>
             <p className="page-subtitle">
               {[course?.title, lecture?.title_zh || lecture?.page_label]
                 .filter(Boolean)
@@ -103,7 +112,7 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
               type="button"
               className="btn btn-outline"
               onClick={() =>
-                navigate(`/math/courses/${course.sync_id}/lectures/${lecture.sync_id}`)
+                navigate(`${prefix}/courses/${course.sync_id}/lectures/${lecture.sync_id}`)
               }
             >
               <BookOpen size={16} /> 檢視來源講義
@@ -115,7 +124,7 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
             onClick={async () => {
               if (!window.confirm("確定刪除此題目？")) return;
               await onDeleteProblem(problem.sync_id);
-              navigate(course ? `/math/courses/${course.sync_id}` : "/math");
+              navigate(course ? `${prefix}/courses/${course.sync_id}` : prefix);
             }}
           >
             <Trash2 size={16} /> 刪除題目
@@ -133,6 +142,7 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
         problem={extracted}
         problemRow={problem}
         courseTitle={course?.title}
+        subjectType={subjectType}
         enableVariantGenerator
         onToggleStar={() => onToggleStar(problem)}
         onSaveVariantToCourse={(variant) =>

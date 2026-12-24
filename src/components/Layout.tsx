@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
+  Activity,
   BookOpen,
   BookOpenCheck,
   BookMarked,
   GraduationCap,
   LogOut,
   Moon,
+  Radio,
   RefreshCw,
   Sigma,
   Sun,
@@ -19,6 +21,7 @@ interface LayoutProps {
   userEmail: string;
   dueCount: number;
   mathDueCount: number;
+  commDueCount: number;
   isRefreshing: boolean;
   onRefresh: () => void;
   onSignOut: () => void;
@@ -29,6 +32,7 @@ export const Layout: React.FC<LayoutProps> = ({
   userEmail,
   dueCount,
   mathDueCount,
+  commDueCount,
   isRefreshing,
   onRefresh,
   onSignOut,
@@ -45,6 +49,11 @@ export const Layout: React.FC<LayoutProps> = ({
   const isMathLecturesActive =
     location.pathname === "/math" ||
     (location.pathname.startsWith("/math/") && !isMathReviewActive);
+
+  const isCommReviewActive = location.pathname.startsWith("/comm/review");
+  const isCommLecturesActive =
+    location.pathname === "/comm" ||
+    (location.pathname.startsWith("/comm/") && !isCommReviewActive);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
@@ -70,7 +79,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
           <div>
             <h1 className="brand-title">LexiSnap 書影字彙</h1>
-            <p className="brand-sub">網頁版 ↔ 手機雲端同步</p>
+            <p className="brand-sub">多學科網頁版 ↔ 手機同步</p>
           </div>
         </div>
 
@@ -100,11 +109,11 @@ export const Layout: React.FC<LayoutProps> = ({
             className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
           >
             <Upload size={18} />
-            上傳圖片／PDF 辨識
+            書頁辨識
           </NavLink>
 
           <div className="nav-divider" />
-          <div className="nav-section-label">數學講義與解題</div>
+          <div className="nav-section-label">數學專區</div>
           <NavLink
             to="/math"
             className={() => `nav-link ${isMathLecturesActive ? "active" : ""}`}
@@ -119,6 +128,24 @@ export const Layout: React.FC<LayoutProps> = ({
             <BookOpenCheck size={18} />
             <span style={{ flex: 1 }}>數學複習</span>
             {mathDueCount > 0 && <span className="badge badge-cefr">{mathDueCount}</span>}
+          </NavLink>
+
+          <div className="nav-divider" />
+          <div className="nav-section-label">通訊導論</div>
+          <NavLink
+            to="/comm"
+            className={() => `nav-link ${isCommLecturesActive ? "active" : ""}`}
+          >
+            <Radio size={18} />
+            通訊講義
+          </NavLink>
+          <NavLink
+            to="/comm/review"
+            className={() => `nav-link ${isCommReviewActive ? "active" : ""}`}
+          >
+            <Activity size={18} />
+            <span style={{ flex: 1 }}>通訊複習</span>
+            {commDueCount > 0 && <span className="badge badge-cefr">{commDueCount}</span>}
           </NavLink>
         </nav>
 
@@ -162,7 +189,9 @@ export const Layout: React.FC<LayoutProps> = ({
                 type="button"
                 className="icon-btn"
                 title="試聽發音"
-                onClick={() => speakEnglish("Habits are the compound interest of self-improvement.")}
+                onClick={() =>
+                  speakEnglish("Habits are the compound interest of self-improvement.")
+                }
               >
                 <Volume2 size={15} />
               </button>
@@ -215,7 +244,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <BookOpen size={18} color="var(--primary)" /> LexiSnap
         </strong>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <NavLink to="/" end className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
             書架
           </NavLink>
@@ -226,19 +255,31 @@ export const Layout: React.FC<LayoutProps> = ({
             測驗{dueCount > 0 ? `(${dueCount})` : ""}
           </NavLink>
           <NavLink to="/upload" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
-            AI 辨識
+            辨識
           </NavLink>
           <NavLink
             to="/math"
             className={() => `chip ${isMathLecturesActive ? "active" : ""}`}
           >
-            數學講義
+            數學
           </NavLink>
           <NavLink
             to="/math/review"
             className={() => `chip ${isMathReviewActive ? "active" : ""}`}
           >
             數學複習{mathDueCount > 0 ? `(${mathDueCount})` : ""}
+          </NavLink>
+          <NavLink
+            to="/comm"
+            className={() => `chip ${isCommLecturesActive ? "active" : ""}`}
+          >
+            通訊
+          </NavLink>
+          <NavLink
+            to="/comm/review"
+            className={() => `chip ${isCommReviewActive ? "active" : ""}`}
+          >
+            通訊複習{commDueCount > 0 ? `(${commDueCount})` : ""}
           </NavLink>
           <button type="button" className="icon-btn" onClick={onRefresh} title="重新同步">
             <RefreshCw size={16} />

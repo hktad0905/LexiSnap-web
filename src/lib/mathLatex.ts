@@ -8,7 +8,7 @@ export interface MathTextSegment {
 }
 
 const TAB_LATEX_SUFFIX =
-  "(?:heta|anh?|ext(?:bf|rm|it|sf|tt|color)?|imes|au|ilde|riangle(?:down|left|right)?|op|frac|binom|herefore|hick(?:approx|sim|space)|hinspace|iny|o(?![a-zA-Z]))";
+  "(?:heta|anh?|ext(?:bf|rm|it|sf|tt|color)?|imes|au|ilde|ri(?![a-zA-Z])|riangle(?:down|left|right)?|op|frac|binom|herefore|hick(?:approx|sim|space)|hinspace|iny|o(?![a-zA-Z]))";
 
 const TAB_LATEX_REGEX = new RegExp(`\\t(?=${TAB_LATEX_SUFFIX})`, "g");
 

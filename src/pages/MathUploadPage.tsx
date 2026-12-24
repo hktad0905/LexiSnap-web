@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -12,6 +13,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { CommDiagramCard, ComparisonTableCard } from "../components/CommDiagramCard";
 import { MathCourseModal } from "../components/MathCourseModal";
 import { MathText } from "../components/MathText";
 import { compressBookImageFile, type CompressedBookImage } from "../lib/imageCompressor";
@@ -19,10 +21,17 @@ import { analyzeMathLectureViaProxy } from "../lib/mathAiClient";
 import { isPdfFile, loadPdfDocument, type LoadedPdfHandle } from "../lib/pdfRenderer";
 import {
   MATH_DIFFICULTY_LABELS,
+  MATH_PROBLEM_TYPE_LABELS,
   MATH_SEGMENT_KIND_LABELS,
+  normalizeProblemType,
+  normalizeSubjectType,
+  SUBJECT_META,
+  type CommDiagramBreakdown,
   type ExtractedMathProblem,
+  type MathAcademicTerm,
   type MathCourseRow,
   type MathLectureAnalysisResult,
+  type SubjectType,
 } from "../types/mathModels";
 
 interface SelectableMathProblem {
@@ -31,28 +40,46 @@ interface SelectableMathProblem {
   selected: boolean;
 }
 
+interface SelectableAcademicTerm {
+  id: string;
+  term: MathAcademicTerm;
+  selected: boolean;
+}
+
 interface MathUploadPageProps {
   userId: string;
+  subjectType: SubjectType;
   courses: MathCourseRow[];
   onCreateCourse: (title: string, subtitle: string, colorHex: string) => Promise<MathCourseRow>;
   onSaveRemote: (params: {
     userId: string;
     courseSyncId: string;
+    subjectType: SubjectType;
     chapter: string;
     pageLabel: string;
     thumbnailBlob: Blob | null;
     titleZh: string;
     summaryZh: string;
     segments: MathLectureAnalysisResult["segments"];
+    diagrams: CommDiagramBreakdown[];
     formulas: MathLectureAnalysisResult["keyFormulas"];
     terms: MathLectureAnalysisResult["academicTerms"];
+    selectedTerms: MathAcademicTerm[];
     selectedProblems: ExtractedMathProblem[];
-  }) => Promise<{ lectureSyncId: string; addedProblemCount: number }>;
-  onSaved: (courseSyncId: string, lectureSyncId: string, addedProblemCount: number) => Promise<void>;
+  }) => Promise<{ lectureSyncId: string; addedProblemCount: number; addedTermCount: number }>;
+  onSaved: (
+    courseSyncId: string,
+    lectureSyncId: string,
+    addedProblemCount: number,
+    addedTermCount: number
+  ) => Promise<void>;
 }
+
+type ReviewTab = "segments" | "diagrams" | "formulas" | "problems";
 
 export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   userId,
+  subjectType,
   courses,
   onCreateCourse,
   onSaveRemote,
@@ -62,9 +89,22 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [selectedCourseId, setSelectedCourseId] = useState<string>(
-    () => searchParams.get("courseId") || courses[0]?.sync_id || ""
+  const meta = SUBJECT_META[subjectType];
+  const prefix = meta.routePrefix;
+  const isComm = subjectType === "COMM";
+
+  const subjectCourses = useMemo(
+    () => courses.filter((c) => normalizeSubjectType(c.subject_type) === subjectType),
+    [courses, subjectType]
   );
+
+  const [selectedCourseId, setSelectedCourseId] = useState<string>(() => {
+    const fromQuery = searchParams.get("courseId");
+    if (fromQuery && subjectCourses.some((c) => c.sync_id === fromQuery)) {
+      return fromQuery;
+    }
+    return subjectCourses[0]?.sync_id || "";
+  });
   const [chapter, setChapter] = useState("");
   const [pageLabel, setPageLabel] = useState("");
   const [isDragging, setIsDragging] = useState(false);
@@ -83,13 +123,26 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   const [summaryDraft, setSummaryDraft] = useState("");
   const [editingMeta, setEditingMeta] = useState(false);
   const [problemItems, setProblemItems] = useState<SelectableMathProblem[]>([]);
-  const [reviewTab, setReviewTab] = useState<"segments" | "formulas" | "problems">("segments");
+  const [termItems, setTermItems] = useState<SelectableAcademicTerm[]>([]);
+  const [reviewTab, setReviewTab] = useState<ReviewTab>("segments");
+
+  // 切換學科時重設課程選取與審閱狀態
+  useEffect(() => {
+    const fromQuery = searchParams.get("courseId");
+    if (fromQuery && subjectCourses.some((c) => c.sync_id === fromQuery)) {
+      setSelectedCourseId(fromQuery);
+    } else if (!subjectCourses.some((c) => c.sync_id === selectedCourseId)) {
+      setSelectedCourseId(subjectCourses[0]?.sync_id || "");
+    }
+  }, [subjectType, subjectCourses, searchParams, selectedCourseId]);
 
   useEffect(() => {
-    if (!selectedCourseId && courses.length > 0) {
-      setSelectedCourseId(courses[0].sync_id);
-    }
-  }, [courses, selectedCourseId]);
+    setAnalysis(null);
+    setProblemItems([]);
+    setTermItems([]);
+    setEditingMeta(false);
+    setErrorMsg(null);
+  }, [subjectType]);
 
   useEffect(() => {
     return () => {
@@ -184,14 +237,16 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
     setIsAnalyzing(true);
     setErrorMsg(null);
     try {
-      const courseTitle = courses.find((c) => c.sync_id === selectedCourseId)?.title;
+      const courseTitle = subjectCourses.find((c) => c.sync_id === selectedCourseId)?.title;
       const result = await analyzeMathLectureViaProxy({
         imageBase64Jpeg: compressed.aiBase64Jpeg,
         courseTitleHint: courseTitle,
+        subjectType,
       });
       setAnalysis(result);
       setTitleDraft(result.titleZh || "");
       setSummaryDraft(result.summaryZh || "");
+      setEditingMeta(false);
       setProblemItems(
         (result.extractedProblems ?? []).map((p) => ({
           id: crypto.randomUUID(),
@@ -199,9 +254,20 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
           selected: true,
         }))
       );
+      setTermItems(
+        (result.academicTerms ?? []).map((t) => ({
+          id: crypto.randomUUID(),
+          term: t,
+          selected: isComm,
+        }))
+      );
       setReviewTab("segments");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "AI 數學講義解析失敗，請稍後重試。");
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : `AI ${meta.shortTitle}講義解析失敗，請稍後重試。`
+      );
     } finally {
       setIsAnalyzing(false);
     }
@@ -213,28 +279,35 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
     setErrorMsg(null);
     try {
       let targetCourseId = selectedCourseId;
-      if (!targetCourseId) {
-        const created = await onCreateCourse("微積分與數學講義", "預設課程", "#213037");
+      if (!targetCourseId || !subjectCourses.some((c) => c.sync_id === targetCourseId)) {
+        const created = await onCreateCourse(
+          meta.defaultCourseTitle,
+          "預設課程",
+          meta.defaultCoverHex
+        );
         targetCourseId = created.sync_id;
         setSelectedCourseId(targetCourseId);
       }
 
-      const { lectureSyncId, addedProblemCount } = await onSaveRemote({
+      const { lectureSyncId, addedProblemCount, addedTermCount } = await onSaveRemote({
         userId,
         courseSyncId: targetCourseId,
+        subjectType,
         chapter,
         pageLabel,
         thumbnailBlob: compressed?.thumbnailBlob ?? null,
-        titleZh: titleDraft.trim() || analysis.titleZh || "數學講義筆記",
+        titleZh: titleDraft.trim() || analysis.titleZh || `${meta.shortTitle}講義筆記`,
         summaryZh: summaryDraft.trim(),
         segments: analysis.segments,
+        diagrams: analysis.diagrams ?? [],
         formulas: analysis.keyFormulas,
         terms: analysis.academicTerms,
+        selectedTerms: termItems.filter((i) => i.selected).map((i) => i.term),
         selectedProblems: problemItems.filter((i) => i.selected).map((i) => i.problem),
       });
 
-      await onSaved(targetCourseId, lectureSyncId, addedProblemCount);
-      navigate(`/math/courses/${targetCourseId}/lectures/${lectureSyncId}`);
+      await onSaved(targetCourseId, lectureSyncId, addedProblemCount, addedTermCount);
+      navigate(`${prefix}/courses/${targetCourseId}/lectures/${lectureSyncId}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "儲存講義失敗，請稍後重試。");
     } finally {
@@ -243,19 +316,19 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   };
 
   const selectedProblemCount = problemItems.filter((i) => i.selected).length;
+  const selectedTermCount = termItems.filter((i) => i.selected).length;
+  const showDiagramsTab = isComm || (analysis?.diagrams?.length ?? 0) > 0;
 
   return (
     <div>
       <div className="page-header">
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button type="button" className="icon-btn" onClick={() => navigate("/math")}>
+          <button type="button" className="icon-btn" onClick={() => navigate(prefix)}>
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h2 className="page-title">匯入數學講義圖片／PDF AI 翻譯與題庫整理</h2>
-            <p className="page-subtitle">
-              支援拖放講義照片、<strong>PDF 多頁自由預覽</strong>，或按 <strong>Ctrl + V</strong> 貼上投影片／課本截圖
-            </p>
+            <h2 className="page-title">{meta.uploadTitle}</h2>
+            <p className="page-subtitle">{meta.uploadSubtitle}</p>
           </div>
         </div>
       </div>
@@ -311,7 +384,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
               <div>
                 <img
                   src={compressed.previewDataUrl}
-                  alt="待解析數學講義預覽"
+                  alt={`待解析${meta.shortTitle}講義預覽`}
                   style={{
                     maxWidth: "100%",
                     maxHeight: 420,
@@ -340,10 +413,12 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                   <ClipboardPaste size={34} />
                 </div>
                 <h3 style={{ margin: "12px 0 6px" }}>
-                  拖拉數學原文講義照片或 PDF 至此、點擊選檔，或按 Ctrl+V 貼上截圖
+                  拖拉{meta.shortTitle}原文講義照片或 PDF 至此、點擊選檔，或按 Ctrl+V 貼上截圖
                 </h3>
                 <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
-                  自動保留 LaTeX 數學公式、逐段翻譯成台灣微積分繁體術語、彙整重點公式並擷取例題／習題與分步詳解
+                  {isComm
+                    ? "自動拆解系統方塊圖／波形／頻譜／星座圖、整理台灣通訊工程標準縮寫與系統角色，並主動產出觀念比較選擇題與工程計算題"
+                    : "自動保留 LaTeX 數學公式、逐段翻譯成台灣微積分繁體術語、彙整重點公式並擷取例題／習題與分步詳解"}
                 </p>
               </div>
             )}
@@ -454,10 +529,10 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 onChange={(e) => setSelectedCourseId(e.target.value)}
                 style={{ flex: "1 1 220px" }}
               >
-                {courses.length === 0 && (
-                  <option value="">（將自動建立「微積分與數學講義」）</option>
+                {subjectCourses.length === 0 && (
+                  <option value="">（將自動建立「{meta.defaultCourseTitle}」）</option>
                 )}
-                {courses.map((c) => (
+                {subjectCourses.map((c) => (
                   <option key={c.sync_id} value={c.sync_id}>
                     {c.title}
                   </option>
@@ -477,7 +552,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 className="input"
                 value={chapter}
                 onChange={(e) => setChapter(e.target.value)}
-                placeholder="章節名稱（選填，例如 Ch.3 微分法與鏈鎖律）"
+                placeholder={meta.chapterPlaceholder}
               />
               <input
                 className="input"
@@ -497,11 +572,14 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
               {isAnalyzing ? (
                 <>
                   <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
-                  AI 正在翻譯數學講義、解析公式與擷取題目...
+                  {isComm
+                    ? "AI 正在翻譯通訊講義、拆解方塊圖與頻譜並設計觀念選擇題..."
+                    : "AI 正在翻譯數學講義、解析公式與擷取題目..."}
                 </>
               ) : (
                 <>
-                  <Sparkles size={17} /> 開始 AI 講義翻譯與解題整理
+                  <Sparkles size={17} />
+                  {isComm ? "開始 AI 通訊講義拆解與題庫整理" : "開始 AI 講義翻譯與解題整理"}
                 </>
               )}
             </button>
@@ -527,19 +605,30 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
               >
                 逐段翻譯（{analysis.segments.length}）
               </button>
+              {showDiagramsTab && (
+                <button
+                  type="button"
+                  className={`chip ${reviewTab === "diagrams" ? "active" : ""}`}
+                  onClick={() => setReviewTab("diagrams")}
+                >
+                  方塊圖與頻譜（{analysis.diagrams.length}）
+                </button>
+              )}
               <button
                 type="button"
                 className={`chip ${reviewTab === "formulas" ? "active" : ""}`}
                 onClick={() => setReviewTab("formulas")}
               >
-                重點公式與專有名詞（{analysis.keyFormulas.length + analysis.academicTerms.length}）
+                {isComm
+                  ? `公式與縮寫（${analysis.keyFormulas.length} 公式 / 選 ${selectedTermCount} 縮寫）`
+                  : `重點公式與專有名詞（${analysis.keyFormulas.length + analysis.academicTerms.length}）`}
               </button>
               <button
                 type="button"
                 className={`chip ${reviewTab === "problems" ? "active" : ""}`}
                 onClick={() => setReviewTab("problems")}
               >
-                偵測到的題目（已選 {selectedProblemCount} / {problemItems.length}）
+                偵測題目（已選 {selectedProblemCount} / {problemItems.length}）
               </button>
             </div>
 
@@ -560,11 +649,12 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 <Check size={16} />
                 {isSaving
                   ? "同步儲存中..."
-                  : `儲存講義＋收錄 ${selectedProblemCount} 題`}
+                  : `儲存講義＋收錄 ${selectedProblemCount} 題${selectedTermCount > 0 ? `＋${selectedTermCount} 張縮寫卡` : ""}`}
               </button>
             </div>
           </div>
 
+          {/* Tab 1: 逐段翻譯（摘要預設 MathText 預覽卡片 + 編輯切換） */}
           {reviewTab === "segments" && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card" style={{ display: "grid", gap: 12 }}>
@@ -646,6 +736,25 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
             </div>
           )}
 
+          {/* Tab 2: 方塊圖與頻譜 */}
+          {reviewTab === "diagrams" && (
+            <div style={{ display: "grid", gap: 14 }}>
+              {analysis.diagrams.length === 0 ? (
+                <div
+                  className="card"
+                  style={{ textAlign: "center", padding: 36, color: "var(--text-muted)" }}
+                >
+                  本頁講義未偵測到系統方塊圖、波形圖、頻譜圖或星座圖，可切換其他分頁檢視逐段翻譯與觀念題。
+                </div>
+              ) : (
+                analysis.diagrams.map((diagram, idx) => (
+                  <CommDiagramCard key={idx} diagram={diagram} index={idx} />
+                ))
+              )}
+            </div>
+          )}
+
+          {/* Tab 3: 公式與縮寫（支援勾選收錄至術語卡庫） */}
           {reviewTab === "formulas" && (
             <div style={{ display: "grid", gap: 16 }}>
               <div className="card" style={{ display: "grid", gap: 12 }}>
@@ -686,40 +795,120 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
               </div>
 
               <div className="card" style={{ display: "grid", gap: 12 }}>
-                <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>
-                  本頁數理專有名詞（{analysis.academicTerms.length}，閱讀時點擊即享 0 Token 秒查）
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>
+                      {isComm
+                        ? `通訊英文縮寫與專有名詞（已勾選 ${selectedTermCount} / ${termItems.length} 張收錄至縮寫卡庫）`
+                        : `本頁數理專有名詞（${termItems.length}，閱讀時點擊即享 0 Token 秒查）`}
+                    </div>
+                    {isComm && termItems.length > 0 && (
+                      <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                        勾選的項目會自動去重並收錄進本課程的「縮寫與術語卡庫」，可直接開啟 4 模式測驗！
+                      </div>
+                    )}
+                  </div>
+                  {isComm && termItems.length > 0 && (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "5px 10px", fontSize: "0.82rem" }}
+                        onClick={() =>
+                          setTermItems((list) => list.map((x) => ({ ...x, selected: true })))
+                        }
+                      >
+                        全選收錄
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "5px 10px", fontSize: "0.82rem" }}
+                        onClick={() =>
+                          setTermItems((list) => list.map((x) => ({ ...x, selected: false })))
+                        }
+                      >
+                        全部取消
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {analysis.academicTerms.length === 0 ? (
+
+                {termItems.length === 0 ? (
                   <p style={{ margin: 0, color: "var(--text-muted)" }}>本頁無額外專有名詞清單。</p>
                 ) : (
-                  analysis.academicTerms.map((t, idx) => (
-                    <div key={idx} className="math-sub-box">
-                      <div className="badge-row">
-                        <strong style={{ color: "var(--primary)" }}>{t.termEn}</strong>
-                        <span className="badge badge-mastered">{t.termZh}</span>
+                  termItems.map((item) => {
+                    const t = item.term;
+                    const roleText = (t.systemRoleZh || t.explanationZh || "").trim();
+                    return (
+                      <div
+                        key={item.id}
+                        className="math-sub-box"
+                        style={{
+                          border: isComm
+                            ? `1.5px solid ${item.selected ? "var(--primary)" : "var(--border)"}`
+                            : "none",
+                          opacity: isComm && !item.selected ? 0.6 : 1,
+                          display: "grid",
+                          gap: 6,
+                        }}
+                      >
+                        <div className="badge-row">
+                          {isComm && (
+                            <input
+                              type="checkbox"
+                              checked={item.selected}
+                              onChange={() =>
+                                setTermItems((list) =>
+                                  list.map((x) =>
+                                    x.id === item.id ? { ...x, selected: !x.selected } : x
+                                  )
+                                )
+                              }
+                              style={{ cursor: "pointer" }}
+                            />
+                          )}
+                          {t.acronym && (
+                            <span className="badge comm-acronym-badge">{t.acronym}</span>
+                          )}
+                          <strong style={{ color: "var(--primary)" }}>{t.termEn}</strong>
+                          {t.termZh && <span className="badge badge-mastered">{t.termZh}</span>}
+                        </div>
+                        {roleText && (
+                          <div style={{ fontSize: "0.9rem" }}>
+                            <MathText text={roleText} />
+                          </div>
+                        )}
+                        {t.exampleFormulaLatex && (
+                          <div style={{ marginTop: 2 }}>
+                            <MathText text={t.exampleFormulaLatex} displayMode="formula-block" />
+                          </div>
+                        )}
                       </div>
-                      {t.explanationZh && (
-                        <div style={{ fontSize: "0.9rem", marginTop: 4 }}>
-                          <MathText text={t.explanationZh} />
-                        </div>
-                      )}
-                      {t.exampleFormulaLatex && (
-                        <div style={{ marginTop: 6 }}>
-                          <MathText text={t.exampleFormulaLatex} displayMode="formula-block" />
-                        </div>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
           )}
 
+          {/* Tab 4: 偵測題目（標記計算題／觀念選擇題） */}
           {reviewTab === "problems" && (
             <div style={{ display: "grid", gap: 12 }}>
               {problemItems.length === 0 ? (
-                <div className="card" style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                  本頁講義未偵測到獨立例題或習題，您仍可直接儲存逐段翻譯與重點公式。
+                <div
+                  className="card"
+                  style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}
+                >
+                  本頁講義未偵測到獨立例題或習題，您仍可直接儲存逐段翻譯、方塊圖與重點公式。
                 </div>
               ) : (
                 <>
@@ -744,85 +933,149 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                     </button>
                   </div>
 
-                  {problemItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="card"
-                      style={{
-                        opacity: item.selected ? 1 : 0.6,
-                        borderColor: item.selected ? "var(--primary)" : "var(--border)",
-                        display: "grid",
-                        gap: 10,
-                      }}
-                    >
+                  {problemItems.map((item) => {
+                    const pType = normalizeProblemType(item.problem.problemType);
+                    const isMcq =
+                      pType === "CONCEPT_MCQ" && (item.problem.mcqOptions?.length ?? 0) >= 2;
+                    return (
                       <div
+                        key={item.id}
+                        className="card"
                         style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
+                          opacity: item.selected ? 1 : 0.6,
+                          borderColor: item.selected ? "var(--primary)" : "var(--border)",
+                          display: "grid",
+                          gap: 10,
                         }}
                       >
-                        <label
+                        <div
                           style={{
                             display: "flex",
                             alignItems: "center",
-                            gap: 10,
-                            cursor: "pointer",
-                            flex: 1,
-                            flexWrap: "wrap",
+                            justifyContent: "space-between",
+                            gap: 8,
                           }}
                         >
-                          <input
-                            type="checkbox"
-                            checked={item.selected}
-                            onChange={() =>
-                              setProblemItems((list) =>
-                                list.map((x) =>
-                                  x.id === item.id ? { ...x, selected: !x.selected } : x
+                          <label
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                              cursor: "pointer",
+                              flex: 1,
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={item.selected}
+                              onChange={() =>
+                                setProblemItems((list) =>
+                                  list.map((x) =>
+                                    x.id === item.id ? { ...x, selected: !x.selected } : x
+                                  )
                                 )
-                              )
+                              }
+                            />
+                            <strong>{item.problem.problemLabel || "擷取題目"}</strong>
+                            <span
+                              className={`badge ${isMcq ? "badge-comm-mcq" : "badge-new"}`}
+                            >
+                              {MATH_PROBLEM_TYPE_LABELS[isMcq ? "CONCEPT_MCQ" : "CALCULATION"]}
+                            </span>
+                            {item.problem.topicTag && (
+                              <span className="badge badge-new">{item.problem.topicTag}</span>
+                            )}
+                            <span className="badge badge-cefr">
+                              {MATH_DIFFICULTY_LABELS[item.problem.difficulty] ??
+                                item.problem.difficulty}
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="移除此題"
+                            onClick={() =>
+                              setProblemItems((list) => list.filter((x) => x.id !== item.id))
                             }
-                          />
-                          <strong>{item.problem.problemLabel || "擷取題目"}</strong>
-                          {item.problem.topicTag && (
-                            <span className="badge badge-new">{item.problem.topicTag}</span>
-                          )}
-                          <span className="badge badge-cefr">
-                            {MATH_DIFFICULTY_LABELS[item.problem.difficulty] ??
-                              item.problem.difficulty}
-                          </span>
-                        </label>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          title="移除此題"
-                          onClick={() =>
-                            setProblemItems((list) => list.filter((x) => x.id !== item.id))
-                          }
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
 
-                      {item.problem.statementEnLatex && (
-                        <div className="math-en-block">
-                          <MathText text={item.problem.statementEnLatex} />
-                        </div>
-                      )}
-                      {item.problem.statementZhLatex && (
-                        <div className="math-zh-block">
-                          <MathText text={item.problem.statementZhLatex} />
-                        </div>
-                      )}
-                      {item.problem.finalAnswerLatex && (
-                        <div className="math-sub-box">
-                          <div className="math-sub-label">參考答案（附 {item.problem.hintsZh.length} 層提示與 {item.problem.solutionSteps.length} 步詳解）</div>
-                          <MathText text={item.problem.finalAnswerLatex} displayMode="formula-block" />
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        {item.problem.statementEnLatex && (
+                          <div className="math-en-block">
+                            <MathText text={item.problem.statementEnLatex} />
+                          </div>
+                        )}
+                        {item.problem.statementZhLatex && (
+                          <div className="math-zh-block">
+                            <MathText text={item.problem.statementZhLatex} />
+                          </div>
+                        )}
+
+                        {isMcq && item.problem.mcqOptions && (
+                          <div style={{ display: "grid", gap: 6 }}>
+                            {item.problem.mcqOptions.map((opt) => (
+                              <div
+                                key={opt.key}
+                                className="math-sub-box"
+                                style={{
+                                  display: "flex",
+                                  alignItems: "flex-start",
+                                  gap: 8,
+                                  border: opt.isCorrect
+                                    ? "1.5px solid var(--primary)"
+                                    : "1px solid transparent",
+                                }}
+                              >
+                                <span
+                                  className={`badge ${opt.isCorrect ? "badge-mastered" : "badge-new"}`}
+                                >
+                                  {opt.key}
+                                </span>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <MathText text={opt.textZhLatex} />
+                                  {opt.rationaleZh && (
+                                    <div
+                                      style={{
+                                        fontSize: "0.82rem",
+                                        color: "var(--text-muted)",
+                                        marginTop: 2,
+                                      }}
+                                    >
+                                      <MathText text={opt.rationaleZh} />
+                                    </div>
+                                  )}
+                                </div>
+                                {opt.isCorrect && (
+                                  <CheckCircle2
+                                    size={16}
+                                    color="var(--primary)"
+                                    style={{ flexShrink: 0, marginTop: 2 }}
+                                  />
+                                )}
+                              </div>
+                            ))}
+                            <ComparisonTableCard table={item.problem.comparisonTable} />
+                          </div>
+                        )}
+
+                        {!isMcq && item.problem.finalAnswerLatex && (
+                          <div className="math-sub-box">
+                            <div className="math-sub-label">
+                              參考答案（附 {item.problem.hintsZh.length} 層提示與{" "}
+                              {item.problem.solutionSteps.length} 步詳解）
+                            </div>
+                            <MathText
+                              text={item.problem.finalAnswerLatex}
+                              displayMode="formula-block"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </>
               )}
             </div>
@@ -832,7 +1085,8 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
 
       {showCreateCourse && (
         <MathCourseModal
-          titleText="新建數學課程"
+          subjectType={subjectType}
+          titleText={`新建${meta.shortTitle}課程`}
           confirmLabel="建立並選取"
           onClose={() => setShowCreateCourse(false)}
           onSubmit={async (title, subtitle, color) => {

@@ -1,30 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, Maximize2, Trash2, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Maximize2, Trash2, Workflow, X } from "lucide-react";
+import { CommDiagramCard } from "../components/CommDiagramCard";
 import { MathTermDrawer, type MathTermLookupState } from "../components/MathTermDrawer";
 import { MathText } from "../components/MathText";
 import { getCachedMathTermLookup, lookupMathTermViaProxy } from "../lib/mathAiClient";
 import {
+  decodeCommDiagrams,
   decodeMathFormulas,
   decodeMathSegments,
   decodeMathTerms,
+  normalizeSubjectTermKey,
 } from "../lib/mathSyncService";
 import { getPageImageSignedUrl } from "../lib/supabase";
 import { normalizeForLookup, tokenizeParagraph } from "../lib/wordTokenizer";
 import {
   MATH_MASTERY_LABELS,
+  MATH_PROBLEM_TYPE_LABELS,
   MATH_SEGMENT_KIND_LABELS,
+  normalizeProblemType,
+  SUBJECT_META,
   type MathAcademicTerm,
   type MathCourseRow,
   type MathLectureRow,
   type MathProblemRow,
+  type SubjectTermRow,
+  type SubjectType,
 } from "../types/mathModels";
 
 interface MathLectureDetailPageProps {
+  subjectType: SubjectType;
   courses: MathCourseRow[];
   lectures: MathLectureRow[];
   problems: MathProblemRow[];
+  terms: SubjectTermRow[];
   onDeleteLecture: (lectureSyncId: string) => Promise<void>;
+  onSaveTerm?: (
+    courseSyncId: string,
+    lectureSyncId: string,
+    term: MathAcademicTerm
+  ) => Promise<void>;
 }
 
 const STOP_WORDS = new Set([
@@ -51,14 +66,32 @@ function matchPageAcademicTerm(
   const norm = normalizeForLookup(clickedWord);
   if (!norm) return null;
 
-  // 1. 完全比對
+  // 1. 完全比對英文縮寫（例如點 AWGN / DSB-SC / AM / FM / PSD）
+  const exactAcronym = terms.find(
+    (t) => t.acronym && normalizeForLookup(t.acronym) === norm
+  );
+  if (exactAcronym) return exactAcronym;
+
+  // 2. 完全比對英文全稱
   const exact = terms.find((t) => normalizeForLookup(t.termEn) === norm);
   if (exact) return exact;
+
+  // 3. 縮寫連字號拆段（例如 DSB-SC 中的 DSB 或 SC）
+  if (norm.length >= 2) {
+    const acronymTokenHit = terms.find((t) => {
+      if (!t.acronym) return false;
+      const parts = tokenizeParagraph(t.acronym)
+        .filter((tok) => tok.isWord)
+        .map((tok) => tok.normalizedWord);
+      return parts.includes(norm);
+    });
+    if (acronymTokenHit) return acronymTokenHit;
+  }
 
   if (norm.length < 3 || STOP_WORDS.has(norm)) return null;
 
   const sentenceLower = contextSentence.toLowerCase();
-  // 2. 句中出現完整片語術語（例如點 Mean 命中 Mean Value Theorem）
+  // 4. 句中出現完整片語術語（例如點 Mean 命中 Mean Value Theorem）
   const contextualPhrase = terms.find((t) => {
     const phraseLower = t.termEn.trim().toLowerCase();
     if (!phraseLower || !sentenceLower.includes(phraseLower)) return false;
@@ -69,7 +102,7 @@ function matchPageAcademicTerm(
   });
   if (contextualPhrase) return contextualPhrase;
 
-  // 3. 較長實詞比對本頁術語組成字
+  // 5. 較長實詞比對本頁術語組成字
   if (norm.length >= 4) {
     const partial = terms.find((t) =>
       tokenizeParagraph(t.termEn)
@@ -83,13 +116,20 @@ function matchPageAcademicTerm(
 }
 
 export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
+  subjectType,
   courses,
   lectures,
   problems,
+  terms: savedCourseTerms,
   onDeleteLecture,
+  onSaveTerm,
 }) => {
   const { courseId, lectureId } = useParams();
   const navigate = useNavigate();
+  const meta = SUBJECT_META[subjectType];
+  const prefix = meta.routePrefix;
+  const isComm = subjectType === "COMM";
+
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [zoomImage, setZoomImage] = useState(false);
   const [viewMode, setViewMode] = useState<"bilingual" | "zh" | "en">("bilingual");
@@ -110,18 +150,39 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     () => (lecture ? decodeMathSegments(lecture.segments_json) : []),
     [lecture]
   );
+  const diagrams = useMemo(
+    () => (lecture ? decodeCommDiagrams(lecture.diagrams_json) : []),
+    [lecture]
+  );
   const formulas = useMemo(
     () => (lecture ? decodeMathFormulas(lecture.formulas_json) : []),
     [lecture]
   );
-  const terms = useMemo(
+  const pageTerms = useMemo(
     () => (lecture ? decodeMathTerms(lecture.terms_json) : []),
     [lecture]
   );
 
+  const savedTermKeySet = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of savedCourseTerms) {
+      if (t.course_sync_id === courseId) {
+        set.add(normalizeSubjectTermKey(t.term_en, t.acronym));
+      }
+    }
+    return set;
+  }, [savedCourseTerms, courseId]);
+
   const highlightedWords = useMemo(() => {
     const set = new Set<string>();
-    for (const term of terms) {
+    for (const term of pageTerms) {
+      if (term.acronym) {
+        for (const tok of tokenizeParagraph(term.acronym)) {
+          if (tok.isWord && tok.normalizedWord.length >= 2) {
+            set.add(tok.normalizedWord);
+          }
+        }
+      }
       for (const tok of tokenizeParagraph(term.termEn)) {
         if (tok.isWord && tok.normalizedWord.length >= 3 && !STOP_WORDS.has(tok.normalizedWord)) {
           set.add(tok.normalizedWord);
@@ -129,7 +190,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
       }
     }
     return set;
-  }, [terms]);
+  }, [pageTerms]);
 
   useEffect(() => {
     let active = true;
@@ -147,9 +208,9 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
   if (!lecture || !course) {
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
-        <p>找不到這頁數學講義筆記。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate("/math")}>
-          返回數學課程
+        <p>找不到這頁{meta.shortTitle}講義筆記。</p>
+        <button type="button" className="btn btn-outline" onClick={() => navigate(prefix)}>
+          返回{meta.shortTitle}課程
         </button>
       </div>
     );
@@ -162,8 +223,8 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     if (!cleaned) return;
     const reqId = ++lookupSeqRef.current;
 
-    // 1. 優先 0 Token 命中本頁 terms_json
-    const localHit = matchPageAcademicTerm(terms, cleaned, contextSentence);
+    // 1. 優先 0 Token 命中本頁 terms_json（含縮寫與系統角色）
+    const localHit = matchPageAcademicTerm(pageTerms, cleaned, contextSentence);
     if (localHit) {
       setTermLookup({
         queriedTerm: cleaned,
@@ -175,7 +236,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     }
 
     // 2. 查記憶體快取（0 Token）
-    const cached = getCachedMathTermLookup(cleaned, contextSentence);
+    const cached = getCachedMathTermLookup(cleaned, contextSentence, subjectType);
     if (cached) {
       setTermLookup({
         queriedTerm: cleaned,
@@ -186,10 +247,14 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
       return;
     }
 
-    // 3. 呼叫雲端 ai-proxy lookup_math_term
+    // 3. 呼叫雲端 ai-proxy lookup_math_term（傳遞 subjectType）
     setTermLookup({ queriedTerm: cleaned, isLoading: true });
     try {
-      const { result, fromCache } = await lookupMathTermViaProxy(cleaned, contextSentence);
+      const { result, fromCache } = await lookupMathTermViaProxy(
+        cleaned,
+        contextSentence,
+        subjectType
+      );
       if (lookupSeqRef.current !== reqId) return;
       setTermLookup({
         queriedTerm: cleaned,
@@ -202,10 +267,20 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
       setTermLookup({
         queriedTerm: cleaned,
         isLoading: false,
-        error: err instanceof Error ? err.message : "數理術語查詢失敗，請稍後再試。",
+        error: err instanceof Error ? err.message : "專有名詞查詢失敗，請稍後再試。",
       });
     }
   };
+
+  const isDrawerTermSaved = Boolean(
+    termLookup?.result &&
+      savedTermKeySet.has(
+        normalizeSubjectTermKey(
+          termLookup.result.termEn || termLookup.result.acronym || "",
+          termLookup.result.acronym || ""
+        )
+      )
+  );
 
   return (
     <div>
@@ -214,12 +289,14 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           <button
             type="button"
             className="icon-btn"
-            onClick={() => navigate(`/math/courses/${course.sync_id}`)}
+            onClick={() => navigate(`${prefix}/courses/${course.sync_id}`)}
           >
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h2 className="page-title">{lecture.title_zh || locationLabel || "數學講義筆記"}</h2>
+            <h2 className="page-title">
+              {lecture.title_zh || locationLabel || `${meta.shortTitle}講義筆記`}
+            </h2>
             <p className="page-subtitle">
               {[course.title, locationLabel].filter(Boolean).join(" ・ ")}
             </p>
@@ -230,24 +307,39 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           type="button"
           className="btn btn-danger"
           onClick={async () => {
-            if (!window.confirm("確定刪除此頁講義？（已收錄的練習題將保留）")) return;
+            if (!window.confirm("確定刪除此頁講義？（已收錄的練習題與術語卡將保留）")) return;
             await onDeleteLecture(lecture.sync_id);
-            navigate(`/math/courses/${course.sync_id}`);
+            navigate(`${prefix}/courses/${course.sync_id}`);
           }}
         >
           <Trash2 size={16} /> 刪除講義
         </button>
       </div>
 
+      {/* 通訊系統方塊圖／波形／頻譜／星座圖拆解區（醒目全寬呈現，訊號流向鏈更寬敞清晰） */}
+      {diagrams.length > 0 && (
+        <section style={{ display: "grid", gap: 14, marginBottom: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Workflow size={18} color="var(--primary)" />
+            <strong style={{ fontSize: "1.06rem" }}>
+              系統方塊圖與時頻訊號拆解（{diagrams.length}）
+            </strong>
+          </div>
+          {diagrams.map((diagram, idx) => (
+            <CommDiagramCard key={idx} diagram={diagram} index={idx} />
+          ))}
+        </section>
+      )}
+
       <div className="note-workspace">
-        {/* 左欄：原頁縮圖 ＋ 核心摘要 ＋ 重點公式卡 ＋ 本頁專有名詞 ＋ 本頁題目快捷 */}
+        {/* 左欄：原頁縮圖 ＋ 核心摘要 ＋ 重點公式卡 ＋ 本頁專有名詞與縮寫 ＋ 本頁題目快捷 */}
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {imageUrl && (
             <div className="card" style={{ padding: 10 }}>
               <div style={{ position: "relative" }}>
                 <img
                   src={imageUrl}
-                  alt="數學講義原頁縮圖"
+                  alt={`${meta.shortTitle}講義原頁縮圖`}
                   onClick={() => setZoomImage(true)}
                   style={{
                     width: "100%",
@@ -317,24 +409,27 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
             </div>
           )}
 
-          {terms.length > 0 && (
+          {pageTerms.length > 0 && (
             <div className="card" style={{ display: "grid", gap: 10 }}>
-              <div style={{ fontWeight: 700 }}>本頁專有名詞快查（0 Token）</div>
+              <div style={{ fontWeight: 700 }}>
+                {isComm ? "本頁縮寫與專有名詞快查（0 Token）" : "本頁專有名詞快查（0 Token）"}
+              </div>
               <div className="badge-row">
-                {terms.map((t, idx) => (
+                {pageTerms.map((t, idx) => (
                   <button
                     key={idx}
                     type="button"
                     className="chip"
                     onClick={() =>
                       setTermLookup({
-                        queriedTerm: t.termEn,
+                        queriedTerm: t.acronym || t.termEn,
                         isLoading: false,
                         result: t,
                         sourceLabel: "page",
                       })
                     }
                   >
+                    {t.acronym ? `${t.acronym}｜` : ""}
                     {t.termEn}・{t.termZh}
                   </button>
                 ))}
@@ -348,36 +443,45 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
                 <BookOpen size={17} color="var(--primary)" />
                 本頁收錄題目（{lectureProblems.length}）
               </div>
-              {lectureProblems.map((prob) => (
-                <div
-                  key={prob.sync_id}
-                  className="math-sub-box"
-                  style={{ cursor: "pointer" }}
-                  onClick={() => navigate(`/math/problems/${prob.sync_id}`)}
-                >
-                  <div className="badge-row" style={{ marginBottom: 4 }}>
-                    <strong>{prob.problem_label || "練習題"}</strong>
-                    {prob.topic_tag && <span className="badge badge-new">{prob.topic_tag}</span>}
-                    <span
-                      className={`badge ${
-                        prob.mastery_state === "MASTERED"
-                          ? "badge-mastered"
-                          : prob.mastery_state === "LEARNING"
-                            ? "badge-learning"
-                            : "badge-new"
-                      }`}
-                    >
-                      {MATH_MASTERY_LABELS[prob.mastery_state]}
-                    </span>
-                    {prob.wrong_count > 0 && (
-                      <span className="badge badge-danger-soft">錯 {prob.wrong_count} 次</span>
-                    )}
+              {lectureProblems.map((prob) => {
+                const pType = normalizeProblemType(prob.problem_type);
+                const isMcq = pType === "CONCEPT_MCQ";
+                return (
+                  <div
+                    key={prob.sync_id}
+                    className="math-sub-box"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => navigate(`${prefix}/problems/${prob.sync_id}`)}
+                  >
+                    <div className="badge-row" style={{ marginBottom: 4 }}>
+                      <strong>{prob.problem_label || "練習題"}</strong>
+                      {(isComm || isMcq) && (
+                        <span className={`badge ${isMcq ? "badge-comm-mcq" : "badge-new"}`}>
+                          {MATH_PROBLEM_TYPE_LABELS[pType]}
+                        </span>
+                      )}
+                      {prob.topic_tag && <span className="badge badge-new">{prob.topic_tag}</span>}
+                      <span
+                        className={`badge ${
+                          prob.mastery_state === "MASTERED"
+                            ? "badge-mastered"
+                            : prob.mastery_state === "LEARNING"
+                              ? "badge-learning"
+                              : "badge-new"
+                        }`}
+                      >
+                        {MATH_MASTERY_LABELS[prob.mastery_state]}
+                      </span>
+                      {prob.wrong_count > 0 && (
+                        <span className="badge badge-danger-soft">錯 {prob.wrong_count} 次</span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: "0.88rem" }}>
+                      <MathText text={prob.statement_zh_latex || prob.statement_en_latex} />
+                    </div>
                   </div>
-                  <div style={{ fontSize: "0.88rem" }}>
-                    <MathText text={prob.statement_zh_latex || prob.statement_en_latex} />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -397,7 +501,9 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
             <div>
               <div style={{ fontWeight: 700 }}>逐段中英對照閱讀</div>
               <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-                點擊英文段落任一專有名詞立即於底部彈出數理釋義；琥珀底線代表本頁已收錄術語（秒開 0 Token）
+                {isComm
+                  ? "點擊英文段落任一縮寫或術語立即顯示全稱、系統角色與公式；琥珀底線為本頁術語（秒開 0 Token）"
+                  : "點擊英文段落任一專有名詞立即於底部彈出數理釋義；琥珀底線代表本頁已收錄術語（秒開 0 Token）"}
               </div>
             </div>
             <div className="badge-row">
@@ -421,7 +527,10 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           </div>
 
           {segments.length === 0 ? (
-            <div className="card" style={{ textAlign: "center", padding: 36, color: "var(--text-muted)" }}>
+            <div
+              className="card"
+              style={{ textAlign: "center", padding: 36, color: "var(--text-muted)" }}
+            >
               本頁講義尚未解析出分段內容。
             </div>
           ) : (
@@ -464,6 +573,13 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
 
       <MathTermDrawer
         state={termLookup}
+        canSaveTerm={isComm && Boolean(onSaveTerm)}
+        isAlreadySaved={isDrawerTermSaved}
+        onSaveTerm={
+          onSaveTerm
+            ? (term) => onSaveTerm(course.sync_id, lecture.sync_id, term)
+            : undefined
+        }
         onClose={() => {
           lookupSeqRef.current++;
           setTermLookup(null);
@@ -478,7 +594,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           >
             <img
               src={imageUrl}
-              alt="放大檢視數學講義原頁"
+              alt={`放大檢視${meta.shortTitle}講義原頁`}
               style={{
                 maxWidth: "92vw",
                 maxHeight: "88vh",
