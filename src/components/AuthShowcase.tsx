@@ -1,5 +1,5 @@
 import React from "react";
-import { BookOpen, Camera, MonitorSmartphone, RefreshCw, Sparkles } from "lucide-react";
+import { BookOpen, FileText, MonitorSmartphone, RefreshCw, Sigma } from "lucide-react";
 import editorialDeskImg from "../assets/editorial_reading_desk.jpg";
 
 interface ShowcaseFeature {
@@ -13,22 +13,22 @@ interface ShowcaseFeature {
 const SHOWCASE_FEATURES: ShowcaseFeature[] = [
   {
     id: "capture-pdf",
-    title: "書頁拍照與 PDF 匯入",
-    description: "手機拍下實體書頁，或於電腦上傳 PDF 原文檔案。",
+    title: "拍照與 PDF 範圍翻譯",
+    description: "支援單頁或區間批次匯入英文書與原文講義，忠實保留原頁脈絡。",
     accent: "primary",
-    icon: <Camera size={17} aria-hidden="true" />,
+    icon: <FileText size={17} aria-hidden="true" />,
   },
   {
-    id: "ai-notes",
-    title: "AI 重點整理",
-    description: "自動提煉段落摘要與關鍵脈絡，保留原書語境。",
+    id: "multi-subject",
+    title: "三科專屬學習區",
+    description: "整合英文書籍、微積分講義與通訊導論，內建公式渲染與名詞速查。",
     accent: "secondary",
-    icon: <Sparkles size={17} aria-hidden="true" />,
+    icon: <Sigma size={17} aria-hidden="true" />,
   },
   {
     id: "vocab-sync",
-    title: "語境單字與測驗同步",
-    description: "搭配原句例字複習測驗，手機與網頁即時接續。",
+    title: "跨裝置雲端同步",
+    description: "手機與網頁登入同一帳號，書架、講義筆記與複習進度即時接軌。",
     accent: "primary",
     icon: <RefreshCw size={17} aria-hidden="true" />,
   },
@@ -44,7 +44,7 @@ export const AuthShowcase: React.FC = () => {
           </div>
           <div className="auth-brand-text">
             <span className="auth-brand-name">LexiSnap 書影字彙</span>
-            <span className="auth-brand-tagline">跨平台英文閱讀與語境字庫</span>
+            <span className="auth-brand-tagline">英文閱讀・微積分・通訊導論學習本</span>
           </div>
         </div>
         <span className="auth-platform-pill">
@@ -64,7 +64,7 @@ export const AuthShowcase: React.FC = () => {
           </div>
           <figcaption className="auth-hero-caption">
             <span className="auth-hero-quote">
-              “Every page holds a world of words waiting to be kept.”
+              “Every page holds a world of ideas waiting to be understood.”
             </span>
             <span className="auth-hero-room">Study Room</span>
           </figcaption>
@@ -72,7 +72,7 @@ export const AuthShowcase: React.FC = () => {
 
         <div className="auth-journey">
           <h2 className="auth-showcase-title">
-            把讀過的每一頁英文書，沉澱成帶得走的專屬字庫
+            把讀過的英文書與原文講義，沉澱成帶得走的專屬筆記庫
           </h2>
 
           <div className="auth-feature-grid">
@@ -94,7 +94,7 @@ export const AuthShowcase: React.FC = () => {
       </div>
 
       <footer className="auth-showcase-footer">
-        <span>靜心閱讀 · 語境記憶 · 雙向同步</span>
+        <span>靜心閱讀 · 忠實對照 · 雙向同步</span>
         <span className="auth-mono-tag">LexiSnap Editorial</span>
       </footer>
     </aside>

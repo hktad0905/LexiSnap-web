@@ -1,7 +1,25 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, Cloud, Eye, EyeOff } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Cloud,
+  Eye,
+  EyeOff,
+  Lock,
+  LogIn,
+  Mail,
+  ShieldCheck,
+  UserPlus,
+} from "lucide-react";
 import { AuthShowcase } from "../components/AuthShowcase";
 import { supabase } from "../lib/supabase";
+
+interface AuthPageProps {
+  onAuthSuccess?: (message: string) => void;
+}
 
 const GoogleIcon: React.FC = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -24,15 +42,23 @@ const GoogleIcon: React.FC = () => (
   </svg>
 );
 
-export const AuthPage: React.FC = () => {
+export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [isError, setIsError] = useState(false);
+
+  const isSignUp = mode === "signup";
+  const passwordMinOk = password.length >= 6;
+  const confirmEntered = confirmPassword.length > 0;
+  const passwordMatches = confirmEntered && confirmPassword === password;
+  const passwordMismatch = confirmEntered && confirmPassword !== password;
 
   // 讀取 OAuth 或 Email 驗證回呼若發生錯誤或取消時的提示訊息（兼容 query 與 hash fragment）
   useEffect(() => {
@@ -56,7 +82,7 @@ export const AuthPage: React.FC = () => {
       setIsError(true);
       const lower = (errDesc || "").toLowerCase();
       if (errCode === "otp_expired" || lower.includes("expired") || lower.includes("invalid or has expired")) {
-        setMessage("驗證連結已過期或已被使用，請直接嘗試登入，或重新註冊取得新的驗證信。");
+        setMessage("驗證連結已過期或已被使用，請直接嘗試登入，或重新註冊取得新帳號。");
       } else if (lower.includes("access_denied")) {
         setMessage("已取消帳號授權或驗證已失效，請重新嘗試。");
       } else if (lower.includes("provider is not enabled")) {
@@ -102,18 +128,36 @@ export const AuthPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || googleBusy) return;
+
+    const cleanedEmail = email.trim();
+    if (!cleanedEmail || !cleanedEmail.includes("@")) {
+      setIsError(true);
+      setMessage("請輸入有效的 Email 帳號。");
+      return;
+    }
+    if (password.length < 6) {
+      setIsError(true);
+      setMessage("密碼長度至少需要 6 碼。");
+      return;
+    }
+    if (isSignUp && password !== confirmPassword) {
+      setIsError(true);
+      setMessage("兩次輸入的密碼不一致，請重新確認。");
+      return;
+    }
+
     setBusy(true);
     setMessage(null);
     setIsError(false);
 
     try {
-      const cleanedEmail = email.trim();
       if (mode === "signin") {
         const { error } = await supabase.auth.signInWithPassword({
           email: cleanedEmail,
           password,
         });
         if (error) throw error;
+        onAuthSuccess?.("歡迎回來！已完成登入。");
       } else {
         const emailRedirectTo = `${window.location.origin}${window.location.pathname}`;
         const { data, error } = await supabase.auth.signUp({
@@ -124,20 +168,44 @@ export const AuthPage: React.FC = () => {
           },
         });
         if (error) throw error;
-        if (!data.session) {
-          setMessage(`已寄出驗證信至 ${cleanedEmail}，請至信箱點擊驗證連結後再回來登入。`);
+
+        // Supabase 若後台仍開啟 Confirm email 且重複註冊同一 Email，會回傳空 identities 陣列
+        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          setMode("signin");
+          setConfirmPassword("");
+          setIsError(false);
+          setMessage("此 Email 已經註冊過，已為你切換至登入畫面，請直接輸入密碼登入。");
+          return;
+        }
+
+        if (data.session) {
+          // 方案二（後台關閉 Confirm email）：註冊成功即刻生效並自動進入主畫面
+          onAuthSuccess?.("註冊成功！已為你自動登入 LexiSnap。");
+        } else {
+          // 若後台尚未關閉 Confirm email，自動切回登入頁並保留已填 Email，避免停留在註冊分頁
+          setMode("signin");
+          setConfirmPassword("");
+          setIsError(false);
+          setMessage(
+            `帳號已建立，已為你切換至登入畫面！若尚未於 Supabase 後台關閉「Confirm email」，請先至 ${cleanedEmail} 信箱完成驗證後再登入。`
+          );
         }
       }
     } catch (err) {
-      setIsError(true);
       const raw = err instanceof Error ? err.message : "認證失敗";
-      if (raw.includes("Invalid login credentials")) {
+      if (raw.includes("User already registered")) {
+        setMode("signin");
+        setConfirmPassword("");
+        setIsError(false);
+        setMessage("此 Email 已經註冊過，已為你切換至登入畫面，請直接輸入密碼登入。");
+      } else if (raw.includes("Invalid login credentials")) {
+        setIsError(true);
         setMessage("帳號或密碼不正確，請重新確認。");
       } else if (raw.includes("Email not confirmed")) {
-        setMessage("此 Email 尚未驗證，請先至信箱完成驗證。");
-      } else if (raw.includes("User already registered")) {
-        setMessage("此 Email 已經註冊過，請切換為「登入帳號」。");
+        setIsError(true);
+        setMessage("此 Email 尚未完成驗證，請至信箱驗證，或於 Supabase 後台關閉「Confirm email」即可直接登入。");
       } else {
+        setIsError(true);
         setMessage(raw);
       }
     } finally {
@@ -147,6 +215,7 @@ export const AuthPage: React.FC = () => {
 
   const switchMode = (next: "signin" | "signup") => {
     setMode(next);
+    setConfirmPassword("");
     setMessage(null);
     setIsError(false);
   };
@@ -163,39 +232,50 @@ export const AuthPage: React.FC = () => {
             </div>
             <div className="auth-brand-text">
               <span className="auth-brand-name">LexiSnap 書影字彙</span>
-              <span className="auth-brand-tagline">跨平台英文閱讀與語境字庫</span>
+              <span className="auth-brand-tagline">英文閱讀・微積分・通訊導論學習本</span>
             </div>
           </div>
 
           <div className="auth-panel-head">
-            <h1 className="auth-panel-title">歡迎回到 LexiSnap 書影字彙</h1>
+            <div className="auth-subject-pills" aria-label="支援科目">
+              <span className="auth-subject-pill">英文書籍</span>
+              <span className="auth-subject-pill">微積分講義</span>
+              <span className="auth-subject-pill">通訊導論</span>
+            </div>
+            <h1 className="auth-panel-title">
+              {isSignUp ? "建立你的學習帳號" : "歡迎回到 LexiSnap"}
+            </h1>
             <p className="auth-panel-subtitle">
-              拍下英文書頁，AI 整理重點與專屬字庫，手機與電腦即時同步
+              {isSignUp
+                ? "填寫 Email 與密碼立即建立帳號，免收驗證信馬上開始學習與同步"
+                : "登入即可接續手機與電腦的英文書架、微積分與通訊講義進度"}
             </p>
           </div>
 
-          <div className="auth-form-block">
+          <section className="auth-card" aria-label="帳號登入與註冊表單">
             <div className="auth-segmented" role="tablist" aria-label="帳號模式切換">
               <button
                 type="button"
                 role="tab"
                 id="tab-auth-signin"
-                aria-selected={mode === "signin"}
+                aria-selected={!isSignUp}
                 aria-controls="panel-auth-form"
-                className={`auth-segmented-tab ${mode === "signin" ? "active" : ""}`}
+                className={`auth-segmented-tab ${!isSignUp ? "active" : ""}`}
                 onClick={() => switchMode("signin")}
               >
+                <LogIn size={15} aria-hidden="true" />
                 登入帳號
               </button>
               <button
                 type="button"
                 role="tab"
                 id="tab-auth-signup"
-                aria-selected={mode === "signup"}
+                aria-selected={isSignUp}
                 aria-controls="panel-auth-form"
-                className={`auth-segmented-tab ${mode === "signup" ? "active" : ""}`}
+                className={`auth-segmented-tab ${isSignUp ? "active" : ""}`}
                 onClick={() => switchMode("signup")}
               >
+                <UserPlus size={15} aria-hidden="true" />
                 註冊新帳號
               </button>
             </div>
@@ -203,34 +283,40 @@ export const AuthPage: React.FC = () => {
             <form
               id="panel-auth-form"
               role="tabpanel"
-              aria-labelledby={mode === "signin" ? "tab-auth-signin" : "tab-auth-signup"}
+              aria-labelledby={isSignUp ? "tab-auth-signup" : "tab-auth-signin"}
               className="auth-form"
               onSubmit={handleSubmit}
             >
               <label className="auth-field">
-                <span className="auth-field-label">Email（可使用 Gmail）</span>
-                <input
-                  type="email"
-                  className="auth-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="yourname@gmail.com"
-                  inputMode="email"
-                  autoComplete="email"
-                  required
-                />
+                <span className="auth-field-label">Email 帳號</span>
+                <div className="auth-input-wrap">
+                  <Mail size={17} className="auth-input-icon" aria-hidden="true" />
+                  <input
+                    type="email"
+                    className="auth-input auth-input-with-icon"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="yourname@gmail.com"
+                    inputMode="email"
+                    autoComplete="email"
+                    required
+                  />
+                </div>
               </label>
 
               <label className="auth-field">
-                <span className="auth-field-label">密碼（至少 6 碼）</span>
-                <div className="auth-password-wrap">
+                <span className="auth-field-label">
+                  {isSignUp ? "設定密碼（至少 6 碼）" : "密碼"}
+                </span>
+                <div className="auth-input-wrap">
+                  <Lock size={17} className="auth-input-icon" aria-hidden="true" />
                   <input
                     type={showPassword ? "text" : "password"}
-                    className="auth-input auth-input-password"
+                    className="auth-input auth-input-with-icon auth-input-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="請輸入密碼"
-                    autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                    placeholder={isSignUp ? "請輸入至少 6 碼密碼" : "請輸入密碼"}
+                    autoComplete={isSignUp ? "new-password" : "current-password"}
                     minLength={6}
                     required
                   />
@@ -249,12 +335,67 @@ export const AuthPage: React.FC = () => {
                 </div>
               </label>
 
+              {isSignUp && (
+                <>
+                  <label className="auth-field">
+                    <span className="auth-field-label">確認密碼</span>
+                    <div className="auth-input-wrap">
+                      <ShieldCheck size={17} className="auth-input-icon" aria-hidden="true" />
+                      <input
+                        type={showConfirmPassword ? "text" : "password"}
+                        className={`auth-input auth-input-with-icon auth-input-password ${
+                          passwordMismatch ? "is-invalid" : ""
+                        }`}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="請再次輸入相同密碼"
+                        autoComplete="new-password"
+                        minLength={6}
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="auth-eye-btn"
+                        aria-label={showConfirmPassword ? "隱藏確認密碼" : "顯示確認密碼"}
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff size={18} aria-hidden="true" />
+                        ) : (
+                          <Eye size={18} aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </label>
+
+                  <div className="auth-password-checks" aria-live="polite">
+                    <span className={`auth-check-pill ${passwordMinOk ? "is-ok" : ""}`}>
+                      <Check size={13} aria-hidden="true" />
+                      至少 6 碼
+                    </span>
+                    <span
+                      className={`auth-check-pill ${
+                        passwordMatches ? "is-ok" : passwordMismatch ? "is-warn" : ""
+                      }`}
+                    >
+                      <Check size={13} aria-hidden="true" />
+                      {passwordMismatch ? "兩次密碼不一致" : "兩次密碼一致"}
+                    </span>
+                  </div>
+                </>
+              )}
+
               {message && (
                 <div
                   role="alert"
                   className={`auth-feedback ${isError ? "is-error" : "is-info"}`}
                 >
-                  {message}
+                  {isError ? (
+                    <AlertCircle size={17} className="auth-feedback-icon" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 size={17} className="auth-feedback-icon" aria-hidden="true" />
+                  )}
+                  <span>{message}</span>
                 </div>
               )}
 
@@ -268,17 +409,35 @@ export const AuthPage: React.FC = () => {
                     <span className="spinner auth-btn-spinner" />
                     處理中...
                   </>
-                ) : mode === "signin" ? (
-                  "登入開始閱讀"
+                ) : isSignUp ? (
+                  <>
+                    立即註冊並登入
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </>
                 ) : (
-                  "註冊並開始閱讀"
+                  <>
+                    登入開始學習
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </>
                 )}
               </button>
             </form>
-          </div>
+
+            <div className="auth-switch-hint">
+              <span>{isSignUp ? "已經有帳號了？" : "第一次使用 LexiSnap？"}</span>
+              <button
+                type="button"
+                className="auth-switch-link"
+                onClick={() => switchMode(isSignUp ? "signin" : "signup")}
+                disabled={busy || googleBusy}
+              >
+                {isSignUp ? "切換至登入帳號" : "免費建立新帳號"}
+              </button>
+            </div>
+          </section>
 
           <div className="auth-divider">
-            <span>或使用 Google 帳號快速登入</span>
+            <span>或使用 Google 快速繼續</span>
           </div>
 
           <button
@@ -303,7 +462,7 @@ export const AuthPage: React.FC = () => {
           <aside className="auth-sync-note">
             <Cloud size={18} className="auth-sync-icon" aria-hidden="true" />
             <p className="auth-sync-text">
-              手機與網頁登入同一個 Google（Gmail）帳號，即可即時雙向同步書籍、筆記、原頁縮圖與單字測驗進度。
+              手機與網頁登入同一組帳號，即可即時雙向同步英文書架、微積分與通訊導論講義、原頁縮圖及複習測驗進度。
             </p>
           </aside>
         </div>

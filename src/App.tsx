@@ -270,7 +270,7 @@ export const App: React.FC = () => {
   }
 
   if (!session) {
-    return <AuthPage />;
+    return <AuthPage onAuthSuccess={showToast} />;
   }
 
   const userId = session.user.id;
