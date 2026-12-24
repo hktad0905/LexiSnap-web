@@ -94,4 +94,18 @@ describe("mathLatex", () => {
     expect(typeof invalidHtml).toBe("string");
     expect(invalidHtml.length).toBeGreaterThan(0);
   });
+
+  it("將公式外圍段落的 LaTeX 換行符 \\\\ 轉為真正換行，同時保留區塊公式內的 \\\\", () => {
+    const input =
+      "定理一：微積分基本定理 \\\\ 設 $f$ 在 $[a, b]$ 上連續 \\\\ 若 $F$ 為反導函數 $$\\begin{aligned} a &= 1 \\\\ b &= 2 \\end{aligned}$$";
+    const segments = parseMathSegments(input);
+
+    expect(segments[0]).toEqual({ type: "text", content: "定理一：微積分基本定理\n設 " });
+    expect(segments[1]).toEqual({ type: "inline-math", content: "f" });
+    expect(segments[4]).toEqual({ type: "text", content: " 上連續\n若 " });
+    expect(segments[segments.length - 1]).toEqual({
+      type: "block-math",
+      content: "\\begin{aligned} a &= 1 \\\\ b &= 2 \\end{aligned}",
+    });
+  });
 });

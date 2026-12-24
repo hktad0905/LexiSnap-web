@@ -70,13 +70,31 @@ function findUnescapedDelimiter(source: string, delimiter: string, fromIndex: nu
   return -1;
 }
 
+/**
+ * 將公式外部（一般中英文段落）偶發出現的 LaTeX 換行指令（如 `\\`、`\\[4pt]`、`\\*`、`\newline`）
+ * 轉為真正的換行符號 `\n`，讓推導步驟逐行清晰呈現，同時不動公式內部的 `\\`。
+ */
+function normalizeProseLineBreaks(text: string): string {
+  if (!text) return text;
+  let cleaned = text
+    // 常見段落內 LaTeX 換行指令：\\、\\*、\\[6pt]、\newline、\linebreak
+    .replace(/\\\\\*?(?:\s*\[[^\]]*\])?/g, "\n")
+    .replace(/\\(?:newline|linebreak)\b/g, "\n");
+  // 移除換行前後多餘空白並收斂連續空行
+  cleaned = cleaned
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
+  return cleaned;
+}
+
 function pushTextSegment(segments: MathTextSegment[], text: string): void {
-  if (!text) return;
+  const normalized = normalizeProseLineBreaks(text);
+  if (!normalized) return;
   const last = segments[segments.length - 1];
   if (last && last.type === "text") {
-    last.content += text;
+    last.content += normalized;
   } else {
-    segments.push({ type: "text", content: text });
+    segments.push({ type: "text", content: normalized });
   }
 }
 

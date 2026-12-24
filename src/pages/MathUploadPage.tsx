@@ -81,6 +81,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
   const [analysis, setAnalysis] = useState<MathLectureAnalysisResult | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [summaryDraft, setSummaryDraft] = useState("");
+  const [editingMeta, setEditingMeta] = useState(false);
   const [problemItems, setProblemItems] = useState<SelectableMathProblem[]>([]);
   const [reviewTab, setReviewTab] = useState<"segments" | "formulas" | "problems">("segments");
 
@@ -567,27 +568,54 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
           {reviewTab === "segments" && (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="card" style={{ display: "grid", gap: 12 }}>
-                <label>
-                  <div style={{ fontSize: "0.86rem", fontWeight: 700, marginBottom: 6 }}>
-                    講義中文標題（可微調）
-                  </div>
-                  <input
-                    className="input"
-                    value={titleDraft}
-                    onChange={(e) => setTitleDraft(e.target.value)}
-                  />
-                </label>
-                <label>
-                  <div style={{ fontSize: "0.86rem", fontWeight: 700, marginBottom: 6 }}>
-                    本頁核心觀念摘要（可微調）
-                  </div>
-                  <textarea
-                    className="textarea"
-                    rows={3}
-                    value={summaryDraft}
-                    onChange={(e) => setSummaryDraft(e.target.value)}
-                  />
-                </label>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: "1.05rem", color: "var(--primary)" }}>
+                    {titleDraft || "本頁核心觀念"}
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ padding: "5px 10px", fontSize: "0.82rem" }}
+                    onClick={() => setEditingMeta((v) => !v)}
+                  >
+                    {editingMeta ? "完成編輯" : "編輯標題／摘要"}
+                  </button>
+                </div>
+
+                {editingMeta ? (
+                  <>
+                    <label>
+                      <div style={{ fontSize: "0.84rem", fontWeight: 700, marginBottom: 6 }}>
+                        講義中文標題
+                      </div>
+                      <input
+                        className="input"
+                        value={titleDraft}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <div style={{ fontSize: "0.84rem", fontWeight: 700, marginBottom: 6 }}>
+                        本頁核心觀念摘要（支援 $...$ 公式）
+                      </div>
+                      <textarea
+                        className="textarea"
+                        rows={3}
+                        value={summaryDraft}
+                        onChange={(e) => setSummaryDraft(e.target.value)}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  summaryDraft && <MathText text={summaryDraft} />
+                )}
               </div>
 
               {analysis.segments.map((seg, idx) => (

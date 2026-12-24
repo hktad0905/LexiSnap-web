@@ -1204,12 +1204,14 @@ select {
 }
 
 .math-inline {
-  display: inline-block;
+  display: inline;
   vertical-align: baseline;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
   padding: 0 2px;
+}
+
+.math-inline .katex {
+  font-size: 1.03em;
+  line-height: 1.2;
 }
 
 .math-block-scroll {
