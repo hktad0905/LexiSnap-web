@@ -317,7 +317,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
 
   const selectedProblemCount = problemItems.filter((i) => i.selected).length;
   const selectedTermCount = termItems.filter((i) => i.selected).length;
-  const showDiagramsTab = isComm || (analysis?.diagrams?.length ?? 0) > 0;
+  const showDiagramsTab = isComm;
 
   return (
     <div>
@@ -418,7 +418,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 <p style={{ margin: 0, fontSize: "0.88rem", color: "var(--text-muted)" }}>
                   {isComm
                     ? "自動拆解系統方塊圖／波形／頻譜／星座圖、整理台灣通訊工程標準縮寫與系統角色，並主動產出觀念比較選擇題與工程計算題"
-                    : "自動保留 LaTeX 數學公式、逐段翻譯成台灣微積分繁體術語、彙整重點公式並擷取例題／習題與分步詳解"}
+                    : "忠實逐段翻譯並保留講義原頁公式與符號，僅整理本頁核心摘要與原頁例題，不做講義外延伸"}
                 </p>
               </div>
             )}
@@ -574,12 +574,12 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                   <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
                   {isComm
                     ? "AI 正在翻譯通訊講義、拆解方塊圖與頻譜並設計觀念選擇題..."
-                    : "AI 正在翻譯數學講義、解析公式與擷取題目..."}
+                    : "AI 正在忠實翻譯數學講義並整理本頁核心內容..."}
                 </>
               ) : (
                 <>
                   <Sparkles size={17} />
-                  {isComm ? "開始 AI 通訊講義拆解與題庫整理" : "開始 AI 講義翻譯與解題整理"}
+                  {isComm ? "開始 AI 通訊講義拆解與題庫整理" : "開始 AI 講義忠實翻譯與核心整理"}
                 </>
               )}
             </button>
@@ -621,7 +621,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
               >
                 {isComm
                   ? `公式與縮寫（${analysis.keyFormulas.length} 公式 / 選 ${selectedTermCount} 縮寫）`
-                  : `重點公式與專有名詞（${analysis.keyFormulas.length + analysis.academicTerms.length}）`}
+                  : `本頁核心公式與名詞（${analysis.keyFormulas.length + analysis.academicTerms.length}）`}
               </button>
               <button
                 type="button"
@@ -759,10 +759,12 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
             <div style={{ display: "grid", gap: 16 }}>
               <div className="card" style={{ display: "grid", gap: 12 }}>
                 <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>
-                  重點公式卡片（{analysis.keyFormulas.length}）
+                  {isComm
+                    ? `重點公式卡片（${analysis.keyFormulas.length}）`
+                    : `本頁核心公式（${analysis.keyFormulas.length}）`}
                 </div>
                 {analysis.keyFormulas.length === 0 ? (
-                  <p style={{ margin: 0, color: "var(--text-muted)" }}>本頁未偵測到獨立重點公式。</p>
+                  <p style={{ margin: 0, color: "var(--text-muted)" }}>本頁未偵測到獨立核心公式。</p>
                 ) : (
                   analysis.keyFormulas.map((f, idx) => (
                     <div key={idx} className="math-formula-card">
@@ -777,13 +779,13 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                       <div className="math-formula-box">
                         <MathText text={f.formulaLatex} displayMode="formula-block" />
                       </div>
-                      {f.whenToUseZh && (
+                      {isComm && f.whenToUseZh && (
                         <div style={{ fontSize: "0.88rem", marginTop: 6 }}>
                           <strong>使用時機：</strong>
                           <MathText text={f.whenToUseZh} />
                         </div>
                       )}
-                      {f.commonPitfallZh && (
+                      {isComm && f.commonPitfallZh && (
                         <div className="math-pitfall-box" style={{ marginTop: 6 }}>
                           <strong>易錯提醒：</strong>
                           <MathText text={f.commonPitfallZh} />
@@ -808,7 +810,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                     <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>
                       {isComm
                         ? `通訊英文縮寫與專有名詞（已勾選 ${selectedTermCount} / ${termItems.length} 張收錄至縮寫卡庫）`
-                        : `本頁數理專有名詞（${termItems.length}，閱讀時點擊即享 0 Token 秒查）`}
+                        : `本頁核心名詞對照（${termItems.length}，閱讀時點擊即享 0 Token 秒查）`}
                     </div>
                     {isComm && termItems.length > 0 && (
                       <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
@@ -847,7 +849,9 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                 ) : (
                   termItems.map((item) => {
                     const t = item.term;
-                    const roleText = (t.systemRoleZh || t.explanationZh || "").trim();
+                    const roleText = isComm
+                      ? (t.systemRoleZh || t.explanationZh || "").trim()
+                      : (t.explanationZh || "").trim();
                     return (
                       <div
                         key={item.id}
@@ -887,7 +891,7 @@ export const MathUploadPage: React.FC<MathUploadPageProps> = ({
                             <MathText text={roleText} />
                           </div>
                         )}
-                        {t.exampleFormulaLatex && (
+                        {isComm && t.exampleFormulaLatex && (
                           <div style={{ marginTop: 2 }}>
                             <MathText text={t.exampleFormulaLatex} displayMode="formula-block" />
                           </div>

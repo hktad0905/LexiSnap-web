@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { BookmarkCheck, BookmarkPlus, Volume2, X } from "lucide-react";
 import { MathText } from "./MathText";
 import { speakEnglish } from "../lib/tts";
-import type { MathAcademicTerm } from "../types/mathModels";
+import type { MathAcademicTerm, SubjectType } from "../types/mathModels";
 
 export interface MathTermLookupState {
   queriedTerm: string;
@@ -14,6 +14,7 @@ export interface MathTermLookupState {
 
 interface MathTermDrawerProps {
   state: MathTermLookupState | null;
+  subjectType?: SubjectType;
   onClose: () => void;
   canSaveTerm?: boolean;
   isAlreadySaved?: boolean;
@@ -22,6 +23,7 @@ interface MathTermDrawerProps {
 
 export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
   state,
+  subjectType = "MATH",
   onClose,
   canSaveTerm = false,
   isAlreadySaved = false,
@@ -40,10 +42,12 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
 
   if (!state) return null;
 
+  const isComm = subjectType === "COMM";
   const displayEn = state.result?.termEn || state.queriedTerm;
   const acronym = (state.result?.acronym ?? "").trim();
-  const systemRoleZh = (state.result?.systemRoleZh ?? "").trim();
+  const systemRoleZh = isComm ? (state.result?.systemRoleZh ?? "").trim() : "";
   const explanationZh = (state.result?.explanationZh ?? "").trim();
+  const exampleFormulaLatex = isComm ? (state.result?.exampleFormulaLatex ?? "").trim() : "";
   const showSeparateExplanation =
     explanationZh.length > 0 && explanationZh !== systemRoleZh;
 
@@ -144,7 +148,11 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
             }}
           >
             <div className="spinner" />
-            <span>正在查詢「{state.queriedTerm}」的定義、系統角色與代表公式...</span>
+            <span>
+              {isComm
+                ? `正在查詢「${state.queriedTerm}」的定義、系統角色與代表公式...`
+                : `正在查詢「${state.queriedTerm}」的台灣繁體數理釋義...`}
+            </span>
           </div>
         ) : state.error ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "6px 0" }}>
@@ -166,7 +174,7 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
                 <MathText text={explanationZh} />
               </div>
             )}
-            {state.result.exampleFormulaLatex && (
+            {exampleFormulaLatex && (
               <div className="math-formula-box">
                 <div
                   style={{
@@ -178,7 +186,7 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
                 >
                   代表公式／例式
                 </div>
-                <MathText text={state.result.exampleFormulaLatex} displayMode="formula-block" />
+                <MathText text={exampleFormulaLatex} displayMode="formula-block" />
               </div>
             )}
           </div>

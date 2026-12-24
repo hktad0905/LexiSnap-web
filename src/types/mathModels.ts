@@ -33,12 +33,12 @@ export const SUBJECT_META: Record<SubjectType, SubjectMeta> = {
     shortTitle: "數學",
     hubTitle: "數學講義與解題複習",
     hubSubtitle:
-      "原文微積分／工程數學講義逐段雙語翻譯、KaTeX 公式排版、手寫算式 AI 批改與錯題複習",
+      "忠實逐段翻譯原文微積分／數學講義、完整保留原頁符號與核心內容，並支援原頁題目練習與複習",
     reviewTitle: "數學解題與錯題複習",
     reviewSubtitle: "依 SM-2 記憶曲線安排數學題複習，支援手寫算式 AI 批改與即時類似變題強化",
-    uploadTitle: "匯入數學講義圖片／PDF AI 翻譯與題庫整理",
+    uploadTitle: "匯入數學講義圖片／PDF 忠實翻譯與核心整理",
     uploadSubtitle:
-      "支援拖放講義照片、PDF 多頁自由預覽，或按 Ctrl + V 貼上投影片／課本截圖",
+      "忠實呈現本頁中英翻譯、原頁公式與核心摘要（不延伸講義外公式與用法），支援圖片、PDF 與 Ctrl + V 截圖",
     routePrefix: "/math",
     defaultCoverHex: "#213037",
     defaultCourseTitle: "微積分與數學講義",

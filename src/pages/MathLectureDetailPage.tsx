@@ -316,8 +316,8 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
         </button>
       </div>
 
-      {/* 通訊系統方塊圖／波形／頻譜／星座圖拆解區（醒目全寬呈現，訊號流向鏈更寬敞清晰） */}
-      {diagrams.length > 0 && (
+      {/* 通訊系統方塊圖／波形／頻譜／星座圖拆解區（僅通訊模式顯示，訊號流向鏈更寬敞清晰） */}
+      {isComm && diagrams.length > 0 && (
         <section style={{ display: "grid", gap: 14, marginBottom: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Workflow size={18} color="var(--primary)" />
@@ -378,7 +378,9 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
 
           {formulas.length > 0 && (
             <div className="card" style={{ display: "grid", gap: 12 }}>
-              <div style={{ fontWeight: 700 }}>重點公式卡（{formulas.length}）</div>
+              <div style={{ fontWeight: 700 }}>
+                {isComm ? `重點公式卡（${formulas.length}）` : `本頁核心公式（${formulas.length}）`}
+              </div>
               {formulas.map((f, idx) => (
                 <div key={idx} className="math-formula-card">
                   <div className="badge-row" style={{ marginBottom: 6 }}>
@@ -392,13 +394,13 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
                   <div className="math-formula-box">
                     <MathText text={f.formulaLatex} displayMode="formula-block" />
                   </div>
-                  {f.whenToUseZh && (
+                  {isComm && f.whenToUseZh && (
                     <div style={{ fontSize: "0.86rem", marginTop: 6 }}>
                       <strong>使用時機：</strong>
                       <MathText text={f.whenToUseZh} />
                     </div>
                   )}
-                  {f.commonPitfallZh && (
+                  {isComm && f.commonPitfallZh && (
                     <div className="math-pitfall-box" style={{ marginTop: 6 }}>
                       <strong>易錯點：</strong>
                       <MathText text={f.commonPitfallZh} />
@@ -412,7 +414,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           {pageTerms.length > 0 && (
             <div className="card" style={{ display: "grid", gap: 10 }}>
               <div style={{ fontWeight: 700 }}>
-                {isComm ? "本頁縮寫與專有名詞快查（0 Token）" : "本頁專有名詞快查（0 Token）"}
+                {isComm ? "本頁縮寫與專有名詞快查（0 Token）" : "本頁核心名詞對照（0 Token）"}
               </div>
               <div className="badge-row">
                 {pageTerms.map((t, idx) => (
@@ -503,7 +505,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
               <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
                 {isComm
                   ? "點擊英文段落任一縮寫或術語立即顯示全稱、系統角色與公式；琥珀底線為本頁術語（秒開 0 Token）"
-                  : "點擊英文段落任一專有名詞立即於底部彈出數理釋義；琥珀底線代表本頁已收錄術語（秒開 0 Token）"}
+                  : "點擊英文段落任一專有名詞立即顯示台灣繁體數理釋義；琥珀底線為本頁名詞（秒開 0 Token）"}
               </div>
             </div>
             <div className="badge-row">
@@ -573,6 +575,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
 
       <MathTermDrawer
         state={termLookup}
+        subjectType={subjectType}
         canSaveTerm={isComm && Boolean(onSaveTerm)}
         isAlreadySaved={isDrawerTermSaved}
         onSaveTerm={
