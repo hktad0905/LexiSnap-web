@@ -6,6 +6,67 @@ import type {
   TargetDifficulty,
 } from "../types/models";
 
+export type ScanTargetCategory = "ENGLISH" | "MATH" | "COMM";
+export type ScanDispatchSelection = "AUTO" | ScanTargetCategory;
+export type ClassificationConfidence = "HIGH" | "MEDIUM" | "LOW";
+
+export interface PageClassificationResult {
+  category: ScanTargetCategory;
+  confidence: ClassificationConfidence;
+  reasonZh: string;
+}
+
+const VALID_SCAN_CATEGORIES = new Set<ScanTargetCategory>(["ENGLISH", "MATH", "COMM"]);
+const VALID_CONFIDENCES = new Set<ClassificationConfidence>(["HIGH", "MEDIUM", "LOW"]);
+
+export function parsePageClassificationPayload(raw: unknown): PageClassificationResult {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("AI 未回傳有效的科目判斷結果，請手動點選科目。");
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawCategory =
+    typeof obj.category === "string" ? obj.category.trim().toUpperCase() : "";
+  if (!VALID_SCAN_CATEGORIES.has(rawCategory as ScanTargetCategory)) {
+    throw new Error("AI 無法明確辨識此頁所屬科目，請手動點選科目。");
+  }
+  const rawConfidence =
+    typeof obj.confidence === "string" ? obj.confidence.trim().toUpperCase() : "";
+  const confidence: ClassificationConfidence = VALID_CONFIDENCES.has(
+    rawConfidence as ClassificationConfidence
+  )
+    ? (rawConfidence as ClassificationConfidence)
+    : "MEDIUM";
+  const reasonZh =
+    typeof obj.reasonZh === "string" && obj.reasonZh.trim()
+      ? obj.reasonZh.trim()
+      : "已依據頁面版面與關鍵內容自動分派。";
+
+  return {
+    category: rawCategory as ScanTargetCategory,
+    confidence,
+    reasonZh,
+  };
+}
+
+export async function classifyPageViaProxy(
+  imageBase64Jpeg: string
+): Promise<PageClassificationResult> {
+  const { data, error } = await supabase.functions.invoke("ai-proxy", {
+    body: {
+      action: "classify_page",
+      imageBase64Jpeg,
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message || "AI 科目自動判斷失敗，請手動點選科目。");
+  }
+  if (data?.error) {
+    throw new Error(String(data.error));
+  }
+  return parsePageClassificationPayload(data?.data);
+}
+
 const wordLookupCache = new Map<string, SuggestedVocab>();
 
 export function clearWebLookupCache(): void {

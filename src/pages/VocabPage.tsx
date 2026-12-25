@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Edit3, Search, Star, Trash2, Volume2 } from "lucide-react";
 import { speakEnglish } from "../lib/tts";
 import { formatDifficultyZh, MASTERY_LABELS, type BookRow, type VocabEntryRow } from "../types/models";
@@ -8,6 +9,7 @@ type FilterKind = "ALL" | "STARRED" | "NEW" | "LEARNING" | "MASTERED";
 interface VocabPageProps {
   books: BookRow[];
   vocab: VocabEntryRow[];
+  embedded?: boolean;
   onToggleStar: (v: VocabEntryRow) => Promise<void>;
   onUpdateVocab: (syncId: string, meaningZh: string, nuanceNote: string) => Promise<void>;
   onDeleteVocab: (syncId: string) => Promise<void>;
@@ -16,16 +18,27 @@ interface VocabPageProps {
 export const VocabPage: React.FC<VocabPageProps> = ({
   books,
   vocab,
+  embedded = false,
   onToggleStar,
   onUpdateVocab,
   onDeleteVocab,
 }) => {
+  const [searchParams] = useSearchParams();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<FilterKind>("ALL");
-  const [bookFilter, setBookFilter] = useState<string>("ALL");
+  const [bookFilter, setBookFilter] = useState<string>(
+    () => searchParams.get("bookId") || "ALL"
+  );
   const [editing, setEditing] = useState<VocabEntryRow | null>(null);
   const [meaningDraft, setMeaningDraft] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
+
+  useEffect(() => {
+    const qBook = searchParams.get("bookId");
+    if (qBook && books.some((b) => b.sync_id === qBook)) {
+      setBookFilter(qBook);
+    }
+  }, [searchParams, books]);
 
   const bookMap = useMemo(() => new Map(books.map((b) => [b.sync_id, b.title])), [books]);
 
@@ -54,12 +67,20 @@ export const VocabPage: React.FC<VocabPageProps> = ({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">全域單字庫（{filtered.length}）</h2>
-          <p className="page-subtitle">搜尋、編輯釋義或朗讀發音，所有修改即時同步回 Android 手機</p>
+      {embedded ? (
+        <div className="embedded-toolbar" style={{ marginBottom: 14 }}>
+          <p className="page-subtitle" style={{ margin: 0 }}>
+            共篩選出 <strong>{filtered.length}</strong> 個單字（搜尋、編輯釋義或朗讀發音，即時同步手機端）
+          </p>
         </div>
-      </div>
+      ) : (
+        <div className="page-header">
+          <div>
+            <h2 className="page-title">全域單字庫（{filtered.length}）</h2>
+            <p className="page-subtitle">搜尋、編輯釋義或朗讀發音，所有修改即時同步回 Android 手機</p>
+          </div>
+        </div>
+      )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 18 }}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

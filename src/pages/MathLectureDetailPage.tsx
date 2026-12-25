@@ -233,8 +233,12 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
         <p>找不到這頁{meta.shortTitle}講義筆記。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate(prefix)}>
-          返回{meta.shortTitle}課程
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate(`/?subject=${isComm ? "comm" : "math"}`)}
+        >
+          返回我的書庫
         </button>
       </div>
     );

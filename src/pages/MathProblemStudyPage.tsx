@@ -48,6 +48,7 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
   const navigate = useNavigate();
   const meta = SUBJECT_META[subjectType];
   const prefix = meta.routePrefix;
+  const libraryRoute = `/?subject=${subjectType === "COMM" ? "comm" : "math"}`;
 
   const [submitting, setSubmitting] = useState(false);
   const [lastScheduleNote, setLastScheduleNote] = useState<string | null>(null);
@@ -74,8 +75,8 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
         <p>找不到這道{meta.shortTitle}題目，可能已被刪除。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate(prefix)}>
-          返回{meta.shortTitle}講義
+        <button type="button" className="btn btn-outline" onClick={() => navigate(libraryRoute)}>
+          返回我的書庫
         </button>
       </div>
     );
@@ -89,7 +90,7 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
             type="button"
             className="icon-btn"
             onClick={() =>
-              navigate(course ? `${prefix}/courses/${course.sync_id}` : prefix)
+              navigate(course ? `${prefix}/courses/${course.sync_id}` : libraryRoute)
             }
           >
             <ArrowLeft size={20} />
@@ -124,7 +125,7 @@ export const MathProblemStudyPage: React.FC<MathProblemStudyPageProps> = ({
             onClick={async () => {
               if (!window.confirm("確定刪除此題目？")) return;
               await onDeleteProblem(problem.sync_id);
-              navigate(course ? `${prefix}/courses/${course.sync_id}` : prefix);
+              navigate(course ? `${prefix}/courses/${course.sync_id}` : libraryRoute);
             }}
           >
             <Trash2 size={16} /> 刪除題目

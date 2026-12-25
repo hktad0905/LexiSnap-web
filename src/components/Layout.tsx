@@ -1,18 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  Activity,
   BookOpen,
-  BookOpenCheck,
-  BookMarked,
   GraduationCap,
+  Library,
   LogOut,
   Moon,
-  Radio,
   RefreshCw,
-  Sigma,
+  ScanLine,
   Sun,
-  Upload,
   Volume2,
 } from "lucide-react";
 import { getTtsConfig, setTtsConfig, speakEnglish, type TtsAccent } from "../lib/tts";
@@ -45,15 +41,22 @@ export const Layout: React.FC<LayoutProps> = ({
   const [accent, setAccent] = useState<TtsAccent>(() => getTtsConfig().accent);
   const [rate, setRate] = useState<number>(() => getTtsConfig().rate);
 
-  const isMathReviewActive = location.pathname.startsWith("/math/review");
-  const isMathLecturesActive =
-    location.pathname === "/math" ||
-    (location.pathname.startsWith("/math/") && !isMathReviewActive);
+  const totalDueCount = dueCount + mathDueCount + commDueCount;
 
-  const isCommReviewActive = location.pathname.startsWith("/comm/review");
-  const isCommLecturesActive =
-    location.pathname === "/comm" ||
-    (location.pathname.startsWith("/comm/") && !isCommReviewActive);
+  const isLibraryActive =
+    location.pathname === "/" ||
+    location.pathname.startsWith("/books/") ||
+    location.pathname.startsWith("/math/courses/") ||
+    location.pathname.startsWith("/comm/courses/");
+
+  const isScanActive =
+    location.pathname === "/scan" || location.pathname.startsWith("/scan/");
+
+  const isStudyActive =
+    location.pathname === "/study" ||
+    location.pathname.startsWith("/study/") ||
+    location.pathname.startsWith("/math/problems/") ||
+    location.pathname.startsWith("/comm/problems/");
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
@@ -83,69 +86,28 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
 
-        <nav className="nav-list">
-          <div className="nav-section-label">英文閱讀</div>
-          <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
-            <BookOpen size={18} />
-            我的書架
-          </NavLink>
+        <nav className="nav-list" aria-label="主導覽">
           <NavLink
-            to="/vocab"
-            className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            to="/"
+            className={() => `nav-link ${isLibraryActive ? "active" : ""}`}
           >
-            <BookMarked size={18} />
-            全域單字庫
+            <Library size={18} />
+            <span style={{ flex: 1 }}>我的書庫</span>
           </NavLink>
           <NavLink
-            to="/review"
-            className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            to="/scan"
+            className={() => `nav-link ${isScanActive ? "active" : ""}`}
+          >
+            <ScanLine size={18} />
+            <span style={{ flex: 1 }}>掃描與翻譯</span>
+          </NavLink>
+          <NavLink
+            to="/study"
+            className={() => `nav-link ${isStudyActive ? "active" : ""}`}
           >
             <GraduationCap size={18} />
-            <span style={{ flex: 1 }}>單字測驗</span>
-            {dueCount > 0 && <span className="badge badge-cefr">{dueCount}</span>}
-          </NavLink>
-          <NavLink
-            to="/upload"
-            className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
-          >
-            <Upload size={18} />
-            書頁辨識
-          </NavLink>
-
-          <div className="nav-divider" />
-          <div className="nav-section-label">數學專區</div>
-          <NavLink
-            to="/math"
-            className={() => `nav-link ${isMathLecturesActive ? "active" : ""}`}
-          >
-            <Sigma size={18} />
-            數學講義
-          </NavLink>
-          <NavLink
-            to="/math/review"
-            className={() => `nav-link ${isMathReviewActive ? "active" : ""}`}
-          >
-            <BookOpenCheck size={18} />
-            <span style={{ flex: 1 }}>數學複習</span>
-            {mathDueCount > 0 && <span className="badge badge-cefr">{mathDueCount}</span>}
-          </NavLink>
-
-          <div className="nav-divider" />
-          <div className="nav-section-label">通訊導論</div>
-          <NavLink
-            to="/comm"
-            className={() => `nav-link ${isCommLecturesActive ? "active" : ""}`}
-          >
-            <Radio size={18} />
-            通訊講義
-          </NavLink>
-          <NavLink
-            to="/comm/review"
-            className={() => `nav-link ${isCommReviewActive ? "active" : ""}`}
-          >
-            <Activity size={18} />
-            <span style={{ flex: 1 }}>通訊複習</span>
-            {commDueCount > 0 && <span className="badge badge-cefr">{commDueCount}</span>}
+            <span style={{ flex: 1 }}>複習與字庫</span>
+            {totalDueCount > 0 && <span className="badge badge-cefr">{totalDueCount}</span>}
           </NavLink>
         </nav>
 
@@ -241,56 +203,57 @@ export const Layout: React.FC<LayoutProps> = ({
       </aside>
 
       <header className="mobile-topbar">
-        <strong style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <BookOpen size={18} color="var(--primary)" /> LexiSnap
-        </strong>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-          <NavLink to="/" end className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
-            書架
-          </NavLink>
-          <NavLink to="/vocab" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
-            字庫
-          </NavLink>
-          <NavLink to="/review" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
-            測驗{dueCount > 0 ? `(${dueCount})` : ""}
-          </NavLink>
-          <NavLink to="/upload" className={({ isActive }) => `chip ${isActive ? "active" : ""}`}>
-            辨識
-          </NavLink>
-          <NavLink
-            to="/math"
-            className={() => `chip ${isMathLecturesActive ? "active" : ""}`}
-          >
-            數學
-          </NavLink>
-          <NavLink
-            to="/math/review"
-            className={() => `chip ${isMathReviewActive ? "active" : ""}`}
-          >
-            數學複習{mathDueCount > 0 ? `(${mathDueCount})` : ""}
-          </NavLink>
-          <NavLink
-            to="/comm"
-            className={() => `chip ${isCommLecturesActive ? "active" : ""}`}
-          >
-            通訊
-          </NavLink>
-          <NavLink
-            to="/comm/review"
-            className={() => `chip ${isCommReviewActive ? "active" : ""}`}
-          >
-            通訊複習{commDueCount > 0 ? `(${commDueCount})` : ""}
-          </NavLink>
-          <button type="button" className="icon-btn" onClick={onRefresh} title="重新同步">
-            <RefreshCw size={16} />
-          </button>
-          <button type="button" className="icon-btn" onClick={() => setDark((v) => !v)}>
-            {dark ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button type="button" className="icon-btn" onClick={onSignOut} title="登出">
-            <LogOut size={16} />
-          </button>
+        <div className="mobile-topbar-row">
+          <strong style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.98rem" }}>
+            <BookOpen size={18} color="var(--primary)" /> LexiSnap
+          </strong>
+          <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              title="重新同步"
+            >
+              <RefreshCw size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setDark((v) => !v)}
+              title={dark ? "切換亮色模式" : "切換夜間模式"}
+            >
+              {dark ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button type="button" className="icon-btn" onClick={onSignOut} title="登出">
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
+
+        <nav className="mobile-topbar-nav" aria-label="行動主導覽">
+          <NavLink
+            to="/"
+            className={() => `mobile-nav-pill ${isLibraryActive ? "active" : ""}`}
+          >
+            <Library size={15} />
+            <span>書庫</span>
+          </NavLink>
+          <NavLink
+            to="/scan"
+            className={() => `mobile-nav-pill ${isScanActive ? "active" : ""}`}
+          >
+            <ScanLine size={15} />
+            <span>掃描翻譯</span>
+          </NavLink>
+          <NavLink
+            to="/study"
+            className={() => `mobile-nav-pill ${isStudyActive ? "active" : ""}`}
+          >
+            <GraduationCap size={15} />
+            <span>複習{totalDueCount > 0 ? `(${totalDueCount})` : ""}</span>
+          </NavLink>
+        </nav>
       </header>
 
       <main className="main-content">{children}</main>

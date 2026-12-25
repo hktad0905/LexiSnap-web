@@ -29,6 +29,7 @@ interface MathCoursesPageProps {
   lectures: MathLectureRow[];
   problems: MathProblemRow[];
   terms: SubjectTermRow[];
+  embedded?: boolean;
   onCreateCourse: (title: string, subtitle: string, colorHex: string) => Promise<void>;
   onUpdateCourse: (
     syncId: string,
@@ -45,6 +46,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
   lectures,
   problems,
   terms,
+  embedded = false,
   onCreateCourse,
   onUpdateCourse,
   onDeleteCourse,
@@ -115,59 +117,73 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
   }, [subjectCourses, query]);
 
   const SubjectIcon = isComm ? Radio : Sigma;
+  const studySubject = isComm ? "comm" : "math";
+
+  const actionButtons = (
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      {subjectProblems.length > 0 && (
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate(`/study?subject=${studySubject}&tab=problems&mode=DUE`)}
+        >
+          <BookOpenCheck size={16} />
+          開始複習{stats.dueCount > 0 ? `（${stats.dueCount}）` : ""}
+        </button>
+      )}
+      {isComm && (
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate("/study?subject=comm&tab=terms&mode=DUE")}
+        >
+          <Sparkles size={16} />
+          縮寫術語測驗{stats.dueTermCount > 0 ? `（${stats.dueTermCount}）` : ""}
+        </button>
+      )}
+      {stats.wrongCount > 0 && (
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate(`/study?subject=${studySubject}&tab=problems&mode=WRONG`)}
+        >
+          <AlertCircle size={16} />
+          錯題專攻（{stats.wrongCount}）
+        </button>
+      )}
+      <button type="button" className="btn btn-outline" onClick={() => setShowCreate(true)}>
+        <Plus size={16} />
+        新增課程
+      </button>
+      <button
+        type="button"
+        className="btn btn-primary"
+        onClick={() => navigate(`/scan?target=${subjectType}`)}
+      >
+        <Upload size={16} />
+        匯入講義／PDF
+      </button>
+    </div>
+  );
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">{meta.hubTitle}</h2>
-          <p className="page-subtitle">{meta.hubSubtitle}</p>
+      {embedded ? (
+        <div className="embedded-toolbar">
+          <p className="page-subtitle" style={{ margin: 0, maxWidth: 620 }}>
+            {meta.hubSubtitle}
+          </p>
+          {actionButtons}
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {subjectProblems.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => navigate(`${prefix}/review?mode=DUE`)}
-            >
-              <BookOpenCheck size={16} />
-              開始複習{stats.dueCount > 0 ? `（${stats.dueCount}）` : ""}
-            </button>
-          )}
-          {isComm && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => navigate(`${prefix}/review?tab=terms&mode=DUE`)}
-            >
-              <Sparkles size={16} />
-              縮寫術語測驗{stats.dueTermCount > 0 ? `（${stats.dueTermCount}）` : ""}
-            </button>
-          )}
-          {stats.wrongCount > 0 && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => navigate(`${prefix}/review?mode=WRONG`)}
-            >
-              <AlertCircle size={16} />
-              錯題專攻（{stats.wrongCount}）
-            </button>
-          )}
-          <button type="button" className="btn btn-outline" onClick={() => setShowCreate(true)}>
-            <Plus size={16} />
-            新增課程
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => navigate(`${prefix}/upload`)}
-          >
-            <Upload size={16} />
-            匯入講義／PDF
-          </button>
+      ) : (
+        <div className="page-header">
+          <div>
+            <h2 className="page-title">{meta.hubTitle}</h2>
+            <p className="page-subtitle">{meta.hubSubtitle}</p>
+          </div>
+          {actionButtons}
         </div>
-      </div>
+      )}
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -178,7 +194,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
           <div
             className="stat-card"
             style={{ cursor: "pointer" }}
-            onClick={() => navigate(`${prefix}/review?tab=terms&mode=DUE`)}
+            onClick={() => navigate("/study?subject=comm&tab=terms&mode=DUE")}
           >
             <div className="stat-value">{stats.dueTermCount}</div>
             <div className="stat-label">待複習縮寫術語（共 {stats.termCount} 張）</div>
@@ -252,7 +268,7 @@ export const MathCoursesPage: React.FC<MathCoursesPageProps> = ({
               <button
                 type="button"
                 className="btn btn-outline"
-                onClick={() => navigate(`${prefix}/upload`)}
+                onClick={() => navigate(`/scan?target=${subjectType}`)}
               >
                 <Upload size={16} /> 直接匯入講義／PDF
               </button>

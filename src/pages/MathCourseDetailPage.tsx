@@ -72,6 +72,7 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
   const meta = SUBJECT_META[subjectType];
   const prefix = meta.routePrefix;
   const isComm = subjectType === "COMM";
+  const subjectParam = isComm ? "comm" : "math";
 
   const [tab, setTab] = useState<"lectures" | "problems" | "terms">("lectures");
   const [problemFilter, setProblemFilter] = useState<ProblemFilter>("ALL");
@@ -175,8 +176,12 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
         <p>找不到此{meta.shortTitle}課程，可能已被刪除。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate(prefix)}>
-          返回{meta.shortTitle}課程列表
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate(`/?subject=${subjectParam}`)}
+        >
+          返回我的書庫
         </button>
       </div>
     );
@@ -202,7 +207,11 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
     <div>
       <div className="page-header">
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button type="button" className="icon-btn" onClick={() => navigate(prefix)}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => navigate(`/?subject=${subjectParam}`)}
+          >
             <ArrowLeft size={20} />
           </button>
           <div>
@@ -216,7 +225,11 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => navigate(`${prefix}/review?courseId=${course.sync_id}&mode=DUE`)}
+              onClick={() =>
+                navigate(
+                  `/study?subject=${subjectParam}&tab=problems&courseId=${course.sync_id}&mode=DUE`
+                )
+              }
             >
               <BookOpenCheck size={16} /> 複習本課題目
             </button>
@@ -226,7 +239,9 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
               type="button"
               className="btn btn-outline"
               onClick={() =>
-                navigate(`${prefix}/review?tab=terms&courseId=${course.sync_id}&mode=DUE`)
+                navigate(
+                  `/study?subject=comm&tab=terms&courseId=${course.sync_id}&mode=DUE`
+                )
               }
             >
               <Sparkles size={16} /> 縮寫術語測驗（{courseTerms.length}）
@@ -236,7 +251,11 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => navigate(`${prefix}/review?courseId=${course.sync_id}&mode=WRONG`)}
+              onClick={() =>
+                navigate(
+                  `/study?subject=${subjectParam}&tab=problems&courseId=${course.sync_id}&mode=WRONG`
+                )
+              }
             >
               <AlertCircle size={16} /> 錯題專攻（{filterCounts.WRONG}）
             </button>
@@ -244,7 +263,9 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => navigate(`${prefix}/upload?courseId=${course.sync_id}`)}
+            onClick={() =>
+              navigate(`/scan?target=${subjectType}&courseId=${course.sync_id}`)
+            }
           >
             <Upload size={16} /> 匯入講義／PDF
           </button>
@@ -263,7 +284,7 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
                 return;
               }
               await onDeleteCourse(course.sync_id);
-              navigate(prefix);
+              navigate(`/?subject=${subjectParam}`);
             }}
           >
             <Trash2 size={16} /> 刪除
@@ -617,7 +638,9 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
                     type="button"
                     className="btn btn-primary"
                     onClick={() =>
-                      navigate(`${prefix}/review?tab=terms&courseId=${course.sync_id}&mode=ALL`)
+                      navigate(
+                        `/study?subject=comm&tab=terms&courseId=${course.sync_id}&mode=ALL`
+                      )
                     }
                   >
                     <Sparkles size={16} /> 立即開考本課縮寫

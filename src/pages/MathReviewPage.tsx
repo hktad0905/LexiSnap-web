@@ -3,20 +3,28 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowRight,
+  BookMarked,
   BookOpenCheck,
   CheckCircle2,
   RefreshCw,
+  Search,
   Sparkles,
+  Star,
+  Trash2,
   Upload,
+  Volume2,
 } from "lucide-react";
 import { CommTermQuizView, type CommTermQuizScope } from "../components/CommTermQuizView";
 import {
   MathProblemWorkbench,
   type MathProblemRatingPayload,
 } from "../components/MathProblemWorkbench";
+import { MathText } from "../components/MathText";
 import { problemRowToExtracted } from "../lib/mathSyncService";
 import type { ReviewRating, SrsScheduleResult } from "../lib/quizEngine";
+import { speakEnglish } from "../lib/tts";
 import {
+  MATH_MASTERY_LABELS,
   normalizeProblemType,
   normalizeSubjectType,
   SUBJECT_META,
@@ -30,6 +38,8 @@ import {
 type MathReviewMode = "DUE" | "WRONG" | "ALL";
 type ProblemTypeFilter = "ALL" | "CONCEPT_MCQ" | "CALCULATION";
 type ReviewSection = "problems" | "terms";
+type TermViewMode = "quiz" | "library";
+type TermLibraryFilter = "ALL" | "DUE" | "WRONG" | "STARRED";
 
 interface RoundFeedback {
   rating: ReviewRating;
@@ -42,7 +52,11 @@ interface MathReviewPageProps {
   courses: MathCourseRow[];
   problems: MathProblemRow[];
   terms: SubjectTermRow[];
+  embedded?: boolean;
+  forcedSection?: ReviewSection;
   onToggleStar: (problem: MathProblemRow) => Promise<void>;
+  onToggleTermStar?: (term: SubjectTermRow) => Promise<void>;
+  onDeleteTerm?: (termSyncId: string) => Promise<void>;
   onSaveVariant: (
     courseSyncId: string,
     sourceProblemSyncId: string,
@@ -90,7 +104,11 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
   courses,
   problems,
   terms,
+  embedded = false,
+  forcedSection,
   onToggleStar,
+  onToggleTermStar,
+  onDeleteTerm,
   onSaveVariant,
   onSubmitReview,
   onSubmitTermReview,
@@ -98,8 +116,8 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const meta = SUBJECT_META[subjectType];
-  const prefix = meta.routePrefix;
   const isComm = subjectType === "COMM";
+  const librarySubject = isComm ? "comm" : "math";
 
   const subjectCourses = useMemo(
     () => courses.filter((c) => normalizeSubjectType(c.subject_type) === subjectType),
@@ -127,8 +145,11 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
   );
 
   const [section, setSection] = useState<ReviewSection>(() =>
-    parseSection(searchParams.get("tab"), isComm)
+    forcedSection ?? parseSection(searchParams.get("tab"), isComm)
   );
+  const [termViewMode, setTermViewMode] = useState<TermViewMode>("quiz");
+  const [termLibraryFilter, setTermLibraryFilter] = useState<TermLibraryFilter>("ALL");
+  const [termLibraryQuery, setTermLibraryQuery] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     () => searchParams.get("courseId") || "ALL"
   );
@@ -214,9 +235,9 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
     [subjectProblems]
   );
 
-  // 切換學科（例如從 /math/review 點側欄到 /comm/review）時重新初始化
+  // 切換學科（例如從微積分切換到通訊導論）時重新初始化
   useEffect(() => {
-    const qSection = parseSection(searchParams.get("tab"), isComm);
+    const qSection = forcedSection ?? parseSection(searchParams.get("tab"), isComm);
     const qCourse = searchParams.get("courseId") || "ALL";
     const safeCourse =
       qCourse === "ALL" || courseIdSet.size === 0 || courseIdSet.has(qCourse)
@@ -230,7 +251,7 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
     setProblemTypeFilter(qPtype);
     startSession(safeCourse, qMode, qPtype);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subjectType]);
+  }, [subjectType, forcedSection]);
 
   useEffect(() => {
     if (!hasInitialized && subjectProblems.length > 0) {
@@ -247,24 +268,28 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
 
   // 同步外部 query 參數變動
   useEffect(() => {
-    const qSection = parseSection(searchParams.get("tab"), isComm);
+    const qSection = forcedSection ?? parseSection(searchParams.get("tab"), isComm);
     const qCourse = searchParams.get("courseId") || "ALL";
+    const safeCourse =
+      qCourse === "ALL" || courseIdSet.size === 0 || courseIdSet.has(qCourse)
+        ? qCourse
+        : "ALL";
     const qMode = parseMode(searchParams.get("mode"));
     const qPtype = parseProblemTypeFilter(searchParams.get("ptype"));
     if (
       qSection !== section ||
-      qCourse !== selectedCourseId ||
+      safeCourse !== selectedCourseId ||
       qMode !== mode ||
       qPtype !== problemTypeFilter
     ) {
       setSection(qSection);
-      setSelectedCourseId(qCourse);
+      setSelectedCourseId(safeCourse);
       setMode(qMode);
       setProblemTypeFilter(qPtype);
-      startSession(qCourse, qMode, qPtype);
+      startSession(safeCourse, qMode, qPtype);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, isComm]);
+  }, [searchParams, isComm, forcedSection]);
 
   const syncSearchParams = (
     nextSection: ReviewSection,
@@ -272,17 +297,27 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
     nextMode: MathReviewMode,
     nextPtype: ProblemTypeFilter
   ) => {
-    const params: Record<string, string> = { mode: nextMode };
-    if (isComm && nextSection === "terms") {
-      params.tab = "terms";
+    const next = new URLSearchParams(searchParams);
+    next.set("mode", nextMode);
+    if (embedded) {
+      next.set("subject", librarySubject);
+      next.set("tab", isComm && nextSection === "terms" ? "terms" : "problems");
+    } else if (isComm && nextSection === "terms") {
+      next.set("tab", "terms");
+    } else {
+      next.delete("tab");
     }
     if (nextCourse !== "ALL") {
-      params.courseId = nextCourse;
+      next.set("courseId", nextCourse);
+    } else {
+      next.delete("courseId");
     }
     if (nextPtype !== "ALL") {
-      params.ptype = nextPtype;
+      next.set("ptype", nextPtype);
+    } else {
+      next.delete("ptype");
     }
-    setSearchParams(params);
+    setSearchParams(next, { replace: true });
   };
 
   const updateFilterAndRestart = (
@@ -400,6 +435,33 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [section, feedback, handleNext]);
 
+  const scopedCommTerms = useMemo(
+    () =>
+      selectedCourseId === "ALL"
+        ? subjectTerms
+        : subjectTerms.filter((t) => t.course_sync_id === selectedCourseId),
+    [subjectTerms, selectedCourseId]
+  );
+
+  const filteredCommTerms = useMemo(() => {
+    const ts = Date.now();
+    const q = termLibraryQuery.trim().toLowerCase();
+    return scopedCommTerms.filter((t) => {
+      if (termLibraryFilter === "DUE" && t.next_review_at > ts) return false;
+      if (termLibraryFilter === "WRONG" && t.wrong_count <= 0) return false;
+      if (termLibraryFilter === "STARRED" && !t.is_starred) return false;
+      if (!q) return true;
+      const courseName = (courseMap.get(t.course_sync_id)?.title ?? "").toLowerCase();
+      return (
+        t.acronym.toLowerCase().includes(q) ||
+        t.term_en.toLowerCase().includes(q) ||
+        t.term_zh.toLowerCase().includes(q) ||
+        t.system_role_zh.toLowerCase().includes(q) ||
+        courseName.includes(q)
+      );
+    });
+  }, [scopedCommTerms, termLibraryFilter, termLibraryQuery, courseMap]);
+
   const now = Date.now();
   const dueProblemTotal = subjectProblems.filter((p) => p.next_review_at <= now).length;
   const dueTermTotal = subjectTerms.filter((t) => t.next_review_at <= now).length;
@@ -414,26 +476,38 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
     (p) => normalizeProblemType(p.problem_type) === "CALCULATION"
   ).length;
 
+  const commTermLibCounts = useMemo(() => {
+    const ts = Date.now();
+    return {
+      ALL: scopedCommTerms.length,
+      DUE: scopedCommTerms.filter((t) => t.next_review_at <= ts).length,
+      WRONG: scopedCommTerms.filter((t) => t.wrong_count > 0).length,
+      STARRED: scopedCommTerms.filter((t) => t.is_starred).length,
+    };
+  }, [scopedCommTerms]);
+
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">{meta.reviewTitle}</h2>
-          <p className="page-subtitle">{meta.reviewSubtitle}</p>
+      {!embedded && (
+        <div className="page-header">
+          <div>
+            <h2 className="page-title">{meta.reviewTitle}</h2>
+            <p className="page-subtitle">{meta.reviewSubtitle}</p>
+          </div>
+          {section === "problems" && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => startSession(selectedCourseId, mode, problemTypeFilter)}
+            >
+              <RefreshCw size={15} /> 重新載入本輪題目
+            </button>
+          )}
         </div>
-        {section === "problems" && (
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => startSession(selectedCourseId, mode, problemTypeFilter)}
-          >
-            <RefreshCw size={15} /> 重新載入本輪題目
-          </button>
-        )}
-      </div>
+      )}
 
-      {/* 通訊導論專屬：題目複習 vs 縮寫術語測驗 頂部分段切換 */}
-      {isComm && (
+      {/* 通訊導論專屬：獨立頁面模式下的題目複習 vs 縮寫術語切換（內嵌 StudyCenterPage 時由上層次分頁控制） */}
+      {isComm && !forcedSection && (
         <div className="subject-tab-bar" style={{ marginBottom: 18 }}>
           <button
             type="button"
@@ -450,55 +524,290 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
             onClick={() => handleSwitchSection("terms")}
           >
             <Sparkles size={17} />
-            <span>縮寫術語測驗</span>
+            <span>縮寫術語庫與測驗</span>
             {dueTermTotal > 0 && <span className="badge badge-cefr">{dueTermTotal}</span>}
           </button>
         </div>
       )}
 
       {isComm && section === "terms" ? (
-        <CommTermQuizView
-          courses={subjectCourses}
-          terms={subjectTerms}
-          initialCourseId={selectedCourseId}
-          initialScope={mode as CommTermQuizScope}
-          onCourseChange={(nextCourse) => {
-            setSelectedCourseId(nextCourse);
-            syncSearchParams("terms", nextCourse, mode, problemTypeFilter);
-          }}
-          onScopeChange={(nextScope) => {
-            setMode(nextScope);
-            syncSearchParams("terms", selectedCourseId, nextScope, problemTypeFilter);
-          }}
-          onSubmitTermReview={onSubmitTermReview}
-          onNavigateToUpload={() => navigate(`${prefix}/upload`)}
-        />
+        <div style={{ display: "grid", gap: 16 }}>
+          <div className="badge-row">
+            <button
+              type="button"
+              className={`chip ${termViewMode === "quiz" ? "active" : ""}`}
+              onClick={() => setTermViewMode("quiz")}
+            >
+              <Sparkles size={14} style={{ marginRight: 5, verticalAlign: "-2px" }} />
+              縮寫術語測驗{dueTermTotal > 0 ? `（${dueTermTotal} 待複習）` : ""}
+            </button>
+            <button
+              type="button"
+              className={`chip ${termViewMode === "library" ? "active" : ""}`}
+              onClick={() => setTermViewMode("library")}
+            >
+              <BookMarked size={14} style={{ marginRight: 5, verticalAlign: "-2px" }} />
+              全部通訊縮寫術語庫（{subjectTerms.length}）
+            </button>
+          </div>
+
+          {termViewMode === "quiz" ? (
+            <CommTermQuizView
+              courses={subjectCourses}
+              terms={subjectTerms}
+              initialCourseId={selectedCourseId}
+              initialScope={mode as CommTermQuizScope}
+              onCourseChange={(nextCourse) => {
+                setSelectedCourseId(nextCourse);
+                syncSearchParams("terms", nextCourse, mode, problemTypeFilter);
+              }}
+              onScopeChange={(nextScope) => {
+                setMode(nextScope);
+                syncSearchParams("terms", selectedCourseId, nextScope, problemTypeFilter);
+              }}
+              onSubmitTermReview={onSubmitTermReview}
+              onNavigateToUpload={() => navigate("/scan?target=COMM")}
+            />
+          ) : (
+            <div style={{ display: "grid", gap: 14 }}>
+              <div className="card" style={{ display: "grid", gap: 12 }}>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <div style={{ position: "relative", flex: "1 1 260px" }}>
+                    <Search
+                      size={16}
+                      style={{
+                        position: "absolute",
+                        left: 12,
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        color: "var(--text-muted)",
+                      }}
+                    />
+                    <input
+                      className="input"
+                      value={termLibraryQuery}
+                      onChange={(e) => setTermLibraryQuery(e.target.value)}
+                      placeholder="搜尋縮寫（如 DSB-SC / AWGN）、英文全稱、中文譯名或課程..."
+                      style={{ paddingLeft: 36 }}
+                    />
+                  </div>
+                  {subjectCourses.length > 0 && (
+                    <select
+                      className="select"
+                      value={selectedCourseId}
+                      onChange={(e) => {
+                        setSelectedCourseId(e.target.value);
+                        syncSearchParams("terms", e.target.value, mode, problemTypeFilter);
+                      }}
+                      style={{ width: "auto", minWidth: 180 }}
+                    >
+                      <option value="ALL">全部通訊課程（{subjectTerms.length}）</option>
+                      {subjectCourses.map((c) => (
+                        <option key={c.sync_id} value={c.sync_id}>
+                          {c.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {scopedCommTerms.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setTermViewMode("quiz")}
+                    >
+                      <Sparkles size={15} /> 切換術語測驗
+                    </button>
+                  )}
+                </div>
+
+                <div className="badge-row">
+                  {(
+                    [
+                      { id: "ALL", label: `全部（${commTermLibCounts.ALL}）` },
+                      { id: "DUE", label: `待複習（${commTermLibCounts.DUE}）` },
+                      { id: "WRONG", label: `錯題（${commTermLibCounts.WRONG}）` },
+                      { id: "STARRED", label: `星號收藏（${commTermLibCounts.STARRED}）` },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`chip ${termLibraryFilter === f.id ? "active" : ""}`}
+                      onClick={() => setTermLibraryFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredCommTerms.length === 0 ? (
+                <div
+                  className="card"
+                  style={{ textAlign: "center", padding: 36, color: "var(--text-muted)" }}
+                >
+                  {subjectTerms.length === 0 ? (
+                    <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
+                      <span>
+                        尚未收錄任何通訊縮寫術語卡。匯入通訊導論講義後勾選縮寫即可自動建立卡庫！
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => navigate("/scan?target=COMM")}
+                      >
+                        <Upload size={16} /> 前往掃描與翻譯通訊講義
+                      </button>
+                    </div>
+                  ) : (
+                    "目前篩選條件下沒有符合的通訊縮寫術語。"
+                  )}
+                </div>
+              ) : (
+                <div style={{ display: "grid", gap: 12 }}>
+                  {filteredCommTerms.map((term) => (
+                    <div key={term.sync_id} className="card" style={{ display: "grid", gap: 8 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          justifyContent: "space-between",
+                          gap: 10,
+                        }}
+                      >
+                        <div className="badge-row">
+                          {term.acronym && (
+                            <span className="badge comm-acronym-badge">{term.acronym}</span>
+                          )}
+                          <strong style={{ fontSize: "1.05rem" }}>{term.term_en}</strong>
+                          {term.term_zh && (
+                            <span className="badge badge-mastered">{term.term_zh}</span>
+                          )}
+                          <span
+                            className={`badge ${
+                              term.mastery_state === "MASTERED"
+                                ? "badge-mastered"
+                                : term.mastery_state === "LEARNING"
+                                  ? "badge-learning"
+                                  : "badge-new"
+                            }`}
+                          >
+                            {MATH_MASTERY_LABELS[term.mastery_state]}
+                          </span>
+                          {term.wrong_count > 0 && (
+                            <span className="badge badge-danger-soft">
+                              錯 {term.wrong_count} 次
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="朗讀英文術語"
+                            onClick={() => speakEnglish(term.term_en)}
+                          >
+                            <Volume2 size={16} />
+                          </button>
+                          {onToggleTermStar && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title={term.is_starred ? "取消星號收藏" : "加入星號收藏"}
+                              onClick={() => void onToggleTermStar(term)}
+                            >
+                              <Star
+                                size={17}
+                                fill={term.is_starred ? "var(--secondary)" : "none"}
+                                color={term.is_starred ? "var(--secondary)" : "currentColor"}
+                              />
+                            </button>
+                          )}
+                          {onDeleteTerm && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="刪除術語卡"
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    `確定刪除縮寫術語「${term.acronym || term.term_en}」？`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                await onDeleteTerm(term.sync_id);
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {term.system_role_zh && (
+                        <div className="comm-role-box">
+                          <MathText text={term.system_role_zh} />
+                        </div>
+                      )}
+
+                      <div style={{ fontSize: "0.8rem", color: "var(--primary)", fontWeight: 600 }}>
+                        課程：{courseMap.get(term.course_sync_id)?.title ?? "通訊導論課程"}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       ) : (
         <>
           {/* 篩選列：複習模式 + 題型（通訊專區）+ 課程 */}
           <div className="card" style={{ marginBottom: 18, display: "grid", gap: 12 }}>
-            <div className="badge-row">
-              <span
-                style={{
-                  fontSize: "0.84rem",
-                  fontWeight: 700,
-                  color: "var(--text-muted)",
-                  marginRight: 4,
-                }}
-              >
-                複習模式：
-              </span>
-              {MODE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`chip ${mode === opt.value ? "active" : ""}`}
-                  onClick={() => updateFilterAndRestart(selectedCourseId, opt.value)}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <div className="badge-row">
+                <span
+                  style={{
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    color: "var(--text-muted)",
+                    marginRight: 4,
+                  }}
                 >
-                  {opt.label}
-                  {opt.value === "WRONG" && wrongInScope > 0 ? `（${wrongInScope}）` : ""}
+                  複習模式：
+                </span>
+                {MODE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`chip ${mode === opt.value ? "active" : ""}`}
+                    onClick={() => updateFilterAndRestart(selectedCourseId, opt.value)}
+                  >
+                    {opt.label}
+                    {opt.value === "WRONG" && wrongInScope > 0 ? `（${wrongInScope}）` : ""}
+                  </button>
+                ))}
+              </div>
+              {embedded && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                  onClick={() => startSession(selectedCourseId, mode, problemTypeFilter)}
+                >
+                  <RefreshCw size={14} /> 重新載入本輪題目
                 </button>
-              ))}
+              )}
             </div>
 
             {isComm && (
@@ -616,9 +925,9 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => navigate(prefix)}
+                  onClick={() => navigate(`/?subject=${librarySubject}`)}
                 >
-                  返回{meta.shortTitle}講義
+                  返回{meta.shortTitle}書庫
                 </button>
               </div>
             </div>
@@ -660,9 +969,9 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => navigate(`${prefix}/upload`)}
+                    onClick={() => navigate(`/scan?target=${subjectType}`)}
                   >
-                    <Upload size={16} /> 前往匯入{meta.shortTitle}講義／PDF
+                    <Upload size={16} /> 前往掃描與翻譯{meta.shortTitle}講義
                   </button>
                 )}
                 {isComm && (

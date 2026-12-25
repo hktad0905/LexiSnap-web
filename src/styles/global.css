@@ -2223,3 +2223,249 @@ select {
   background: var(--danger);
   color: #fff;
 }
+
+/* ===== v2.3.0 Unified IA: Mobile Topbar, 3-Subject Pills, Unified Scan & Study Center ===== */
+.mobile-topbar-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mobile-topbar-nav {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mobile-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-low);
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.mobile-nav-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.tri-subject-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 20px;
+}
+
+.tri-subject-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.94rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tri-subject-btn:hover:not(.active) {
+  background: var(--surface-variant);
+  color: var(--text);
+}
+
+.tri-subject-btn.active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.tri-subject-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: var(--surface-variant);
+  color: var(--text-muted);
+}
+
+.tri-subject-btn.active .tri-subject-count {
+  background: color-mix(in srgb, var(--on-primary) 20%, transparent);
+  color: var(--on-primary);
+}
+
+.embedded-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.study-subtab-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.study-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.89rem;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.study-subtab-btn:hover:not(.active) {
+  background: var(--surface-variant);
+  color: var(--text);
+}
+
+.study-subtab-btn.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-on-soft);
+}
+
+/* ===== Unified Scan & Dispatch Workbench ===== */
+.scan-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.05fr) minmax(340px, 0.95fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.scan-dispatch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scan-dispatch-pill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-low);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.scan-dispatch-pill:hover:not(.active):not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+.scan-dispatch-pill.active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.scan-dispatch-pill:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ai-classify-banner {
+  border-radius: 14px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 38%, var(--border));
+  background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface));
+  display: grid;
+  gap: 8px;
+}
+
+.ai-classify-banner.is-warn {
+  border-color: var(--secondary);
+  background: color-mix(in srgb, var(--secondary-soft) 55%, var(--surface));
+}
+
+.ai-classify-banner.is-error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.scan-preview-frame {
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 14px;
+  padding: 12px;
+  text-align: center;
+}
+
+.scan-preview-img {
+  max-width: 100%;
+  max-height: 460px;
+  border-radius: 10px;
+  display: block;
+  margin: 0 auto;
+  background: #fff;
+  object-fit: contain;
+}
+
+@media (max-width: 960px) {
+  .scan-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .tri-subject-bar {
+    gap: 5px;
+    padding: 5px;
+  }
+
+  .tri-subject-btn {
+    padding: 9px 6px;
+    font-size: 0.84rem;
+    gap: 5px;
+    flex-direction: column;
+  }
+
+  .scan-dispatch-grid {
+    grid-template-columns: 1fr;
+  }
+}

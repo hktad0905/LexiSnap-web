@@ -70,8 +70,12 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
         <p>找不到這頁閱讀筆記。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate("/")}>
-          返回書架
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate("/?subject=english")}
+        >
+          返回我的書庫
         </button>
       </div>
     );

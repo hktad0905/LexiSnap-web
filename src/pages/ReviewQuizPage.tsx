@@ -34,6 +34,7 @@ interface AnswerFeedback {
 interface ReviewQuizPageProps {
   books: BookRow[];
   vocab: VocabEntryRow[];
+  embedded?: boolean;
   onSubmitReview: (vocab: VocabEntryRow, rating: ReviewRating) => Promise<SrsScheduleResult>;
 }
 
@@ -42,6 +43,7 @@ const OPTION_LETTERS = ["A", "B", "C", "D"];
 export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
   books,
   vocab,
+  embedded = false,
   onSubmitReview,
 }) => {
   const navigate = useNavigate();
@@ -107,13 +109,25 @@ export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vocab.length]);
 
+  // 同步外部 query 參數變動（例如從書籍詳情頁帶 bookId 進入 /study?subject=english&tab=quiz&bookId=...）
+  useEffect(() => {
+    const qBookId = searchParams.get("bookId") || "ALL";
+    if (qBookId !== selectedBookId) {
+      setSelectedBookId(qBookId);
+      startSession(qBookId, quizMode, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
   const handleBookChange = (bookId: string) => {
     setSelectedBookId(bookId);
+    const nextParams = new URLSearchParams(searchParams);
     if (bookId === "ALL") {
-      setSearchParams({});
+      nextParams.delete("bookId");
     } else {
-      setSearchParams({ bookId });
+      nextParams.set("bookId", bookId);
     }
+    setSearchParams(nextParams, { replace: true });
     startSession(bookId, quizMode, false);
   };
 
@@ -246,45 +260,67 @@ export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">單字測驗複習</h2>
-          <p className="page-subtitle">
-            出題式練習自動記錄熟練度與下次複習排程，並即時同步回 Android 手機
-          </p>
+      {!embedded && (
+        <div className="page-header">
+          <div>
+            <h2 className="page-title">單字測驗複習</h2>
+            <p className="page-subtitle">
+              出題式練習自動記錄熟練度與下次複習排程，並即時同步回 Android 手機
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => startSession(selectedBookId, quizMode, false)}
+          >
+            <RefreshCw size={15} /> 重新整理題目
+          </button>
         </div>
-        <button
-          type="button"
-          className="btn btn-outline"
-          onClick={() => startSession(selectedBookId, quizMode, false)}
-        >
-          <RefreshCw size={15} /> 重新整理題目
-        </button>
-      </div>
+      )}
 
       {/* 書籍與題型篩選列 */}
       <div className="card" style={{ marginBottom: 18, display: "grid", gap: 12 }}>
-        <div className="badge-row">
-          <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
-            測驗範圍：
-          </span>
-          <button
-            type="button"
-            className={`chip ${selectedBookId === "ALL" ? "active" : ""}`}
-            onClick={() => handleBookChange("ALL")}
-          >
-            全部書籍（{vocab.length}）
-          </button>
-          {books.map((b) => (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <div className="badge-row">
+            <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
+              測驗範圍：
+            </span>
             <button
-              key={b.sync_id}
               type="button"
-              className={`chip ${selectedBookId === b.sync_id ? "active" : ""}`}
-              onClick={() => handleBookChange(b.sync_id)}
+              className={`chip ${selectedBookId === "ALL" ? "active" : ""}`}
+              onClick={() => handleBookChange("ALL")}
             >
-              {b.title}
+              全部書籍（{vocab.length}）
             </button>
-          ))}
+            {books.map((b) => (
+              <button
+                key={b.sync_id}
+                type="button"
+                className={`chip ${selectedBookId === b.sync_id ? "active" : ""}`}
+                onClick={() => handleBookChange(b.sync_id)}
+              >
+                {b.title}
+              </button>
+            ))}
+          </div>
+          {embedded && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+              onClick={() => startSession(selectedBookId, quizMode, false)}
+            >
+              <RefreshCw size={14} /> 重新整理題目
+            </button>
+          )}
         </div>
 
         <div className="badge-row">
@@ -350,8 +386,12 @@ export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
                 <GraduationCap size={16} /> 自由練習全部單字（共 {scopedVocab.length} 題）
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={() => navigate("/upload")}>
-                前往上傳書頁辨識
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigate("/scan?target=ENGLISH")}
+              >
+                前往掃描與翻譯辨識書頁
               </button>
             )}
           </div>

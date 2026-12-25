@@ -8,6 +8,7 @@ interface BooksPageProps {
   books: BookRow[];
   notes: ReadingNoteRow[];
   vocab: VocabEntryRow[];
+  embedded?: boolean;
   onCreateBook: (title: string, author: string, colorHex: string) => Promise<void>;
 }
 
@@ -15,6 +16,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
   books,
   notes,
   vocab,
+  embedded = false,
   onCreateBook,
 }) => {
   const navigate = useNavigate();
@@ -42,30 +44,51 @@ export const BooksPage: React.FC<BooksPageProps> = ({
     );
   }, [books, query]);
 
+  const actionButtons = (
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      {vocab.length > 0 && (
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate("/study?subject=english&tab=quiz")}
+        >
+          <GraduationCap size={16} />
+          開始單字測驗{stats.dueCount > 0 ? `（${stats.dueCount}）` : ""}
+        </button>
+      )}
+      <button type="button" className="btn btn-outline" onClick={() => setShowCreate(true)}>
+        <Plus size={16} />
+        新增書籍
+      </button>
+      <button
+        type="button"
+        className="btn btn-primary"
+        onClick={() => navigate("/scan?target=ENGLISH")}
+      >
+        <Upload size={16} />
+        上傳圖片／PDF 辨識
+      </button>
+    </div>
+  );
+
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">我的英文書架</h2>
-          <p className="page-subtitle">手機拍下書頁、電腦大螢幕整理重點與查閱單字</p>
+      {embedded ? (
+        <div className="embedded-toolbar">
+          <p className="page-subtitle" style={{ margin: 0 }}>
+            手機拍下書頁、電腦大螢幕整理重點與查閱單字
+          </p>
+          {actionButtons}
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {vocab.length > 0 && (
-            <button type="button" className="btn btn-outline" onClick={() => navigate("/review")}>
-              <GraduationCap size={16} />
-              開始單字測驗{stats.dueCount > 0 ? `（${stats.dueCount}）` : ""}
-            </button>
-          )}
-          <button type="button" className="btn btn-outline" onClick={() => setShowCreate(true)}>
-            <Plus size={16} />
-            新增書籍
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => navigate("/upload")}>
-            <Upload size={16} />
-            上傳圖片／PDF 辨識
-          </button>
+      ) : (
+        <div className="page-header">
+          <div>
+            <h2 className="page-title">我的英文書架</h2>
+            <p className="page-subtitle">手機拍下書頁、電腦大螢幕整理重點與查閱單字</p>
+          </div>
+          {actionButtons}
         </div>
-      </div>
+      )}
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -124,7 +147,11 @@ export const BooksPage: React.FC<BooksPageProps> = ({
               <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
                 <Plus size={16} /> 新增第一本英文書
               </button>
-              <button type="button" className="btn btn-outline" onClick={() => navigate("/upload")}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => navigate("/scan?target=ENGLISH")}
+              >
                 <Upload size={16} /> 直接上傳書頁辨識
               </button>
             </div>

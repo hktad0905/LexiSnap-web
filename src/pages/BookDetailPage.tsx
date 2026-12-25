@@ -52,8 +52,12 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
         <p>找不到此書籍，可能已被刪除。</p>
-        <button type="button" className="btn btn-outline" onClick={() => navigate("/")}>
-          返回書架
+        <button
+          type="button"
+          className="btn btn-outline"
+          onClick={() => navigate("/?subject=english")}
+        >
+          返回我的書庫
         </button>
       </div>
     );
@@ -63,7 +67,11 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
     <div>
       <div className="page-header">
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button type="button" className="icon-btn" onClick={() => navigate("/")}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => navigate("/?subject=english")}
+          >
             <ArrowLeft size={20} />
           </button>
           <div>
@@ -77,7 +85,9 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
             <button
               type="button"
               className="btn btn-outline"
-              onClick={() => navigate(`/review?bookId=${book.sync_id}`)}
+              onClick={() =>
+                navigate(`/study?subject=english&tab=quiz&bookId=${book.sync_id}`)
+              }
             >
               <GraduationCap size={16} /> 測驗本書單字
             </button>
@@ -85,7 +95,7 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => navigate(`/upload?bookId=${book.sync_id}`)}
+            onClick={() => navigate(`/scan?target=ENGLISH&bookId=${book.sync_id}`)}
           >
             <Upload size={16} /> 上傳此書新頁
           </button>
@@ -98,7 +108,7 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
             onClick={async () => {
               if (!window.confirm(`確定刪除「${book.title}」及其底下所有筆記與單字？`)) return;
               await onDeleteBook(book.sync_id);
-              navigate("/");
+              navigate("/?subject=english");
             }}
           >
             <Trash2 size={16} /> 刪除
