@@ -8,11 +8,13 @@ import {
   CheckCircle2,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
   Upload,
   Volume2,
+  X,
 } from "lucide-react";
 import { CommTermQuizView, type CommTermQuizScope } from "../components/CommTermQuizView";
 import {
@@ -53,7 +55,9 @@ interface MathReviewPageProps {
   problems: MathProblemRow[];
   terms: SubjectTermRow[];
   embedded?: boolean;
+  compactControls?: boolean;
   forcedSection?: ReviewSection;
+  initialTermViewMode?: TermViewMode;
   onToggleStar: (problem: MathProblemRow) => Promise<void>;
   onToggleTermStar?: (term: SubjectTermRow) => Promise<void>;
   onDeleteTerm?: (termSyncId: string) => Promise<void>;
@@ -105,7 +109,9 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
   problems,
   terms,
   embedded = false,
+  compactControls = false,
   forcedSection,
+  initialTermViewMode = "quiz",
   onToggleStar,
   onToggleTermStar,
   onDeleteTerm,
@@ -147,7 +153,8 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
   const [section, setSection] = useState<ReviewSection>(() =>
     forcedSection ?? parseSection(searchParams.get("tab"), isComm)
   );
-  const [termViewMode, setTermViewMode] = useState<TermViewMode>("quiz");
+  const [termViewMode, setTermViewMode] = useState<TermViewMode>(initialTermViewMode);
+  const [showFilterPopover, setShowFilterPopover] = useState(false);
   const [termLibraryFilter, setTermLibraryFilter] = useState<TermLibraryFilter>("ALL");
   const [termLibraryQuery, setTermLibraryQuery] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
@@ -764,115 +771,246 @@ export const MathReviewPage: React.FC<MathReviewPageProps> = ({
         </div>
       ) : (
         <>
-          {/* 篩選列：複習模式 + 題型（通訊專區）+ 課程 */}
-          <div className="card" style={{ marginBottom: 18, display: "grid", gap: 12 }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                flexWrap: "wrap",
-              }}
-            >
-              <div className="badge-row">
-                <span
-                  style={{
-                    fontSize: "0.84rem",
-                    fontWeight: 700,
-                    color: "var(--text-muted)",
-                    marginRight: 4,
-                  }}
-                >
-                  複習模式：
+          {/* 篩選列：極簡專注模式收進單列摘要＋右上角篩選浮層 */}
+          {compactControls ? (
+            <div className="study-focus-controls">
+              <div className="study-focus-summary">
+                <span className="study-focus-pill">
+                  {MODE_OPTIONS.find((o) => o.value === mode)?.label ?? "今日待複習"}
                 </span>
-                {MODE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className={`chip ${mode === opt.value ? "active" : ""}`}
-                    onClick={() => updateFilterAndRestart(selectedCourseId, opt.value)}
-                  >
-                    {opt.label}
-                    {opt.value === "WRONG" && wrongInScope > 0 ? `（${wrongInScope}）` : ""}
-                  </button>
-                ))}
+                <span className="study-focus-dot" aria-hidden="true">
+                  ·
+                </span>
+                <span className="study-focus-pill">
+                  {selectedCourseId === "ALL"
+                    ? `全部${meta.shortTitle}課程（${subjectProblems.length}）`
+                    : courseMap.get(selectedCourseId)?.title ?? "指定課程"}
+                </span>
+                {isComm && problemTypeFilter !== "ALL" && (
+                  <>
+                    <span className="study-focus-dot" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="study-focus-pill">
+                      {PROBLEM_TYPE_OPTIONS.find((o) => o.value === problemTypeFilter)?.label}
+                    </span>
+                  </>
+                )}
               </div>
-              {embedded && (
+
+              <div className="study-focus-actions">
                 <button
                   type="button"
-                  className="btn btn-outline"
-                  style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                  className={`btn btn-outline study-filter-trigger ${showFilterPopover ? "active" : ""}`}
+                  onClick={() => setShowFilterPopover((v) => !v)}
+                >
+                  <SlidersHorizontal size={14} />
+                  篩選／模式
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="重新載入本輪題目"
                   onClick={() => startSession(selectedCourseId, mode, problemTypeFilter)}
                 >
-                  <RefreshCw size={14} /> 重新載入本輪題目
+                  <RefreshCw size={15} />
                 </button>
+              </div>
+
+              {showFilterPopover && (
+                <div className="study-filter-popover" role="region" aria-label="複習篩選與模式">
+                  <div className="study-filter-popover-head">
+                    <strong>複習篩選與模式</strong>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="關閉篩選設定"
+                      onClick={() => setShowFilterPopover(false)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <div className="study-filter-group">
+                    <span className="study-filter-label">複習模式</span>
+                    <div className="badge-row">
+                      {MODE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          className={`chip ${mode === opt.value ? "active" : ""}`}
+                          onClick={() => updateFilterAndRestart(selectedCourseId, opt.value)}
+                        >
+                          {opt.label}
+                          {opt.value === "WRONG" && wrongInScope > 0 ? `（${wrongInScope}）` : ""}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {isComm && (
+                    <div className="study-filter-group">
+                      <span className="study-filter-label">題型篩選</span>
+                      <div className="badge-row">
+                        {PROBLEM_TYPE_OPTIONS.map((opt) => {
+                          const count =
+                            opt.value === "ALL"
+                              ? scopedByCourseProblems.length
+                              : opt.value === "CONCEPT_MCQ"
+                                ? mcqCountInCourse
+                                : calcCountInCourse;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              className={`chip ${problemTypeFilter === opt.value ? "active" : ""}`}
+                              onClick={() =>
+                                updateFilterAndRestart(selectedCourseId, mode, opt.value)
+                              }
+                            >
+                              {opt.label}（{count}）
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="study-filter-group">
+                    <span className="study-filter-label">課程範圍</span>
+                    <div className="badge-row">
+                      <button
+                        type="button"
+                        className={`chip ${selectedCourseId === "ALL" ? "active" : ""}`}
+                        onClick={() => updateFilterAndRestart("ALL", mode)}
+                      >
+                        全部{meta.shortTitle}課程（{subjectProblems.length}）
+                      </button>
+                      {subjectCourses.map((c) => (
+                        <button
+                          key={c.sync_id}
+                          type="button"
+                          className={`chip ${selectedCourseId === c.sync_id ? "active" : ""}`}
+                          onClick={() => updateFilterAndRestart(c.sync_id, mode)}
+                        >
+                          {c.title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
-
-            {isComm && (
-              <div className="badge-row">
-                <span
-                  style={{
-                    fontSize: "0.84rem",
-                    fontWeight: 700,
-                    color: "var(--text-muted)",
-                    marginRight: 4,
-                  }}
-                >
-                  題型篩選：
-                </span>
-                {PROBLEM_TYPE_OPTIONS.map((opt) => {
-                  const count =
-                    opt.value === "ALL"
-                      ? scopedByCourseProblems.length
-                      : opt.value === "CONCEPT_MCQ"
-                        ? mcqCountInCourse
-                        : calcCountInCourse;
-                  return (
+          ) : (
+            <div className="card" style={{ marginBottom: 18, display: "grid", gap: 12 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div className="badge-row">
+                  <span
+                    style={{
+                      fontSize: "0.84rem",
+                      fontWeight: 700,
+                      color: "var(--text-muted)",
+                      marginRight: 4,
+                    }}
+                  >
+                    複習模式：
+                  </span>
+                  {MODE_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
-                      className={`chip ${problemTypeFilter === opt.value ? "active" : ""}`}
-                      onClick={() => updateFilterAndRestart(selectedCourseId, mode, opt.value)}
+                      className={`chip ${mode === opt.value ? "active" : ""}`}
+                      onClick={() => updateFilterAndRestart(selectedCourseId, opt.value)}
                     >
-                      {opt.label}（{count}）
+                      {opt.label}
+                      {opt.value === "WRONG" && wrongInScope > 0 ? `（${wrongInScope}）` : ""}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+                {embedded && (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                    onClick={() => startSession(selectedCourseId, mode, problemTypeFilter)}
+                  >
+                    <RefreshCw size={14} /> 重新載入本輪題目
+                  </button>
+                )}
               </div>
-            )}
 
-            <div className="badge-row">
-              <span
-                style={{
-                  fontSize: "0.84rem",
-                  fontWeight: 700,
-                  color: "var(--text-muted)",
-                  marginRight: 4,
-                }}
-              >
-                課程範圍：
-              </span>
-              <button
-                type="button"
-                className={`chip ${selectedCourseId === "ALL" ? "active" : ""}`}
-                onClick={() => updateFilterAndRestart("ALL", mode)}
-              >
-                全部{meta.shortTitle}課程（{subjectProblems.length}）
-              </button>
-              {subjectCourses.map((c) => (
-                <button
-                  key={c.sync_id}
-                  type="button"
-                  className={`chip ${selectedCourseId === c.sync_id ? "active" : ""}`}
-                  onClick={() => updateFilterAndRestart(c.sync_id, mode)}
+              {isComm && (
+                <div className="badge-row">
+                  <span
+                    style={{
+                      fontSize: "0.84rem",
+                      fontWeight: 700,
+                      color: "var(--text-muted)",
+                      marginRight: 4,
+                    }}
+                  >
+                    題型篩選：
+                  </span>
+                  {PROBLEM_TYPE_OPTIONS.map((opt) => {
+                    const count =
+                      opt.value === "ALL"
+                        ? scopedByCourseProblems.length
+                        : opt.value === "CONCEPT_MCQ"
+                          ? mcqCountInCourse
+                          : calcCountInCourse;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`chip ${problemTypeFilter === opt.value ? "active" : ""}`}
+                        onClick={() => updateFilterAndRestart(selectedCourseId, mode, opt.value)}
+                      >
+                        {opt.label}（{count}）
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="badge-row">
+                <span
+                  style={{
+                    fontSize: "0.84rem",
+                    fontWeight: 700,
+                    color: "var(--text-muted)",
+                    marginRight: 4,
+                  }}
                 >
-                  {c.title}
+                  課程範圍：
+                </span>
+                <button
+                  type="button"
+                  className={`chip ${selectedCourseId === "ALL" ? "active" : ""}`}
+                  onClick={() => updateFilterAndRestart("ALL", mode)}
+                >
+                  全部{meta.shortTitle}課程（{subjectProblems.length}）
                 </button>
-              ))}
+                {subjectCourses.map((c) => (
+                  <button
+                    key={c.sync_id}
+                    type="button"
+                    className={`chip ${selectedCourseId === c.sync_id ? "active" : ""}`}
+                    onClick={() => updateFilterAndRestart(c.sync_id, mode)}
+                  >
+                    {c.title}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {isSessionFinished ? (
             <div

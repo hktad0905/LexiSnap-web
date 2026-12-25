@@ -6,7 +6,9 @@ import {
   GraduationCap,
   Lightbulb,
   RefreshCw,
+  SlidersHorizontal,
   Volume2,
+  X,
   XCircle,
 } from "lucide-react";
 import {
@@ -35,6 +37,8 @@ interface ReviewQuizPageProps {
   books: BookRow[];
   vocab: VocabEntryRow[];
   embedded?: boolean;
+  compactControls?: boolean;
+  initialFreePractice?: boolean;
   onSubmitReview: (vocab: VocabEntryRow, rating: ReviewRating) => Promise<SrsScheduleResult>;
 }
 
@@ -44,15 +48,19 @@ export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
   books,
   vocab,
   embedded = false,
+  compactControls = false,
+  initialFreePractice = false,
   onSubmitReview,
 }) => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialBookId = searchParams.get("bookId") || "ALL";
+  const wantFreePractice = initialFreePractice || searchParams.get("practice") === "1";
 
   const [selectedBookId, setSelectedBookId] = useState<string>(initialBookId);
   const [quizMode, setQuizMode] = useState<QuizMode>("MIXED");
-  const [isFreePractice, setIsFreePractice] = useState(false);
+  const [isFreePractice, setIsFreePractice] = useState(wantFreePractice);
+  const [showSettingsPanel, setShowSettingsPanel] = useState(false);
   const [queue, setQueue] = useState<VocabEntryRow[]>([]);
   const [currentQuestion, setCurrentQuestion] = useState<QuizQuestion | null>(null);
   const [questionCounter, setQuestionCounter] = useState(0);
@@ -104,20 +112,21 @@ export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
   // 初始化或書庫初次載入完成時自動建立題目
   useEffect(() => {
     if (queue.length === 0 && !isSessionFinished && vocab.length > 0) {
-      startSession(selectedBookId, quizMode, false);
+      startSession(selectedBookId, quizMode, wantFreePractice);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vocab.length]);
+  }, [vocab.length, wantFreePractice]);
 
   // 同步外部 query 參數變動（例如從書籍詳情頁帶 bookId 進入 /study?subject=english&tab=quiz&bookId=...）
   useEffect(() => {
     const qBookId = searchParams.get("bookId") || "ALL";
-    if (qBookId !== selectedBookId) {
+    const qPractice = initialFreePractice || searchParams.get("practice") === "1";
+    if (qBookId !== selectedBookId || qPractice !== isFreePractice) {
       setSelectedBookId(qBookId);
-      startSession(qBookId, quizMode, false);
+      startSession(qBookId, quizMode, qPractice);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, initialFreePractice]);
 
   const handleBookChange = (bookId: string) => {
     setSelectedBookId(bookId);
@@ -278,67 +287,177 @@ export const ReviewQuizPage: React.FC<ReviewQuizPageProps> = ({
         </div>
       )}
 
-      {/* 書籍與題型篩選列 */}
-      <div className="card" style={{ marginBottom: 18, display: "grid", gap: 12 }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            flexWrap: "wrap",
-          }}
-        >
-          <div className="badge-row">
-            <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
-              測驗範圍：
+      {/* 書籍與題型篩選列：極簡專注模式改為單列摘要＋彈出設定面板 */}
+      {compactControls ? (
+        <div className="study-focus-controls">
+          <div className="study-focus-summary">
+            <span className="study-focus-pill">
+              {selectedBookId === "ALL"
+                ? `全部書籍（${vocab.length}）`
+                : bookMap.get(selectedBookId)?.title ?? "指定書籍"}
             </span>
+            <span className="study-focus-dot" aria-hidden="true">
+              ·
+            </span>
+            <span className="study-focus-pill">
+              {QUIZ_MODE_OPTIONS.find((o) => o.value === quizMode)?.label ?? "綜合出題"}
+            </span>
+            {isFreePractice && <span className="badge badge-new">自由練習</span>}
+          </div>
+
+          <div className="study-focus-actions">
             <button
               type="button"
-              className={`chip ${selectedBookId === "ALL" ? "active" : ""}`}
-              onClick={() => handleBookChange("ALL")}
+              className={`btn btn-outline study-filter-trigger ${showSettingsPanel ? "active" : ""}`}
+              onClick={() => setShowSettingsPanel((v) => !v)}
             >
-              全部書籍（{vocab.length}）
+              <SlidersHorizontal size={14} />
+              篩選／模式
             </button>
-            {books.map((b) => (
+            <button
+              type="button"
+              className="icon-btn"
+              title="重新整理題目"
+              onClick={() => startSession(selectedBookId, quizMode, isFreePractice)}
+            >
+              <RefreshCw size={15} />
+            </button>
+          </div>
+
+          {showSettingsPanel && (
+            <div className="study-filter-popover" role="region" aria-label="測驗篩選與出題模式">
+              <div className="study-filter-popover-head">
+                <strong>測驗設定</strong>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="關閉測驗設定"
+                  onClick={() => setShowSettingsPanel(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="study-filter-group">
+                <span className="study-filter-label">測驗範圍</span>
+                <div className="badge-row">
+                  <button
+                    type="button"
+                    className={`chip ${selectedBookId === "ALL" ? "active" : ""}`}
+                    onClick={() => handleBookChange("ALL")}
+                  >
+                    全部書籍（{vocab.length}）
+                  </button>
+                  {books.map((b) => (
+                    <button
+                      key={b.sync_id}
+                      type="button"
+                      className={`chip ${selectedBookId === b.sync_id ? "active" : ""}`}
+                      onClick={() => handleBookChange(b.sync_id)}
+                    >
+                      {b.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="study-filter-group">
+                <span className="study-filter-label">出題模式</span>
+                <div className="badge-row">
+                  {QUIZ_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`chip ${quizMode === opt.value ? "active" : ""}`}
+                      onClick={() => handleModeChange(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="study-filter-group">
+                <span className="study-filter-label">練習類型</span>
+                <div className="badge-row">
+                  <button
+                    type="button"
+                    className={`chip ${!isFreePractice ? "active" : ""}`}
+                    onClick={() => startSession(selectedBookId, quizMode, false)}
+                  >
+                    今日到期複習
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip ${isFreePractice ? "active" : ""}`}
+                    onClick={() => startSession(selectedBookId, quizMode, true)}
+                  >
+                    全部自由練習
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="card" style={{ marginBottom: 18, display: "grid", gap: 12 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <div className="badge-row">
+              <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
+                測驗範圍：
+              </span>
               <button
-                key={b.sync_id}
                 type="button"
-                className={`chip ${selectedBookId === b.sync_id ? "active" : ""}`}
-                onClick={() => handleBookChange(b.sync_id)}
+                className={`chip ${selectedBookId === "ALL" ? "active" : ""}`}
+                onClick={() => handleBookChange("ALL")}
               >
-                {b.title}
+                全部書籍（{vocab.length}）
+              </button>
+              {books.map((b) => (
+                <button
+                  key={b.sync_id}
+                  type="button"
+                  className={`chip ${selectedBookId === b.sync_id ? "active" : ""}`}
+                  onClick={() => handleBookChange(b.sync_id)}
+                >
+                  {b.title}
+                </button>
+              ))}
+            </div>
+            {embedded && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: "6px 12px", fontSize: "0.84rem" }}
+                onClick={() => startSession(selectedBookId, quizMode, false)}
+              >
+                <RefreshCw size={14} /> 重新整理題目
+              </button>
+            )}
+          </div>
+
+          <div className="badge-row">
+            <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
+              出題模式：
+            </span>
+            {QUIZ_MODE_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`chip ${quizMode === opt.value ? "active" : ""}`}
+                onClick={() => handleModeChange(opt.value)}
+              >
+                {opt.label}
               </button>
             ))}
           </div>
-          {embedded && (
-            <button
-              type="button"
-              className="btn btn-outline"
-              style={{ padding: "6px 12px", fontSize: "0.84rem" }}
-              onClick={() => startSession(selectedBookId, quizMode, false)}
-            >
-              <RefreshCw size={14} /> 重新整理題目
-            </button>
-          )}
         </div>
-
-        <div className="badge-row">
-          <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-muted)", marginRight: 4 }}>
-            出題模式：
-          </span>
-          {QUIZ_MODE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className={`chip ${quizMode === opt.value ? "active" : ""}`}
-              onClick={() => handleModeChange(opt.value)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {isSessionFinished ? (
         <div className="card" style={{ textAlign: "center", padding: "48px 24px", maxWidth: 620, margin: "0 auto" }}>
