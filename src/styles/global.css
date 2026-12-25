@@ -2469,3 +2469,858 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== 3D Hardcover Bookshelf & Open-Book Spread ===== */
+.library-shelf-root {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.bookshelf-cabinet {
+  margin-top: 28px;
+  padding: 28px 24px 0;
+  border-radius: 24px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 78%, var(--bg)) 0%,
+    color-mix(in srgb, var(--surface-low) 92%, var(--bg)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  box-shadow: 0 12px 32px rgba(31, 27, 22, 0.04);
+}
+
+.bookshelf-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(190px, 232px));
+  justify-content: center;
+  gap: 36px;
+  padding: 10px 8px 22px;
+}
+
+.shelf-book-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  transition: opacity 280ms ease, transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shelf-book-slot.is-dimmed {
+  opacity: 0.24;
+  transform: scale(0.95);
+  pointer-events: none;
+}
+
+.shelf-book-slot.is-opening {
+  z-index: 10;
+  transform: scale(1.06) translateY(-8px);
+}
+
+.shelf-book {
+  --book-cover-top: #21594b;
+  --book-cover-bottom: #163d33;
+  --book-spine-dark: #102e26;
+  --book-gold: rgba(244, 225, 180, 0.52);
+
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4.05;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  perspective: 1400px;
+  transform-style: preserve-3d;
+  text-align: left;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease;
+}
+
+.shelf-book.theme-english {
+  --book-cover-top: #225c4d;
+  --book-cover-bottom: #153c32;
+  --book-spine-dark: #0f2c24;
+}
+
+.shelf-book.theme-math {
+  --book-cover-top: #2c4e75;
+  --book-cover-bottom: #1c3553;
+  --book-spine-dark: #13253b;
+}
+
+.shelf-book.theme-comm {
+  --book-cover-top: #74422c;
+  --book-cover-bottom: #4f2b1b;
+  --book-spine-dark: #381d12;
+}
+
+.shelf-book:hover:not(.is-opening),
+.shelf-book:focus-visible:not(.is-opening) {
+  transform: translateY(-7px);
+  outline: none;
+}
+
+/* 內頁紙疊塊（固定在書封後方，翻開瞬間現身） */
+.shelf-book-pages {
+  position: absolute;
+  inset: 5px 0 5px 10px;
+  border-radius: 4px 12px 12px 4px;
+  background: linear-gradient(
+    90deg,
+    #ebe3d4 0%,
+    #fbf8f2 12%,
+    #fffdf9 90%,
+    #e6dccb 100%
+  );
+  box-shadow:
+    inset 10px 0 18px rgba(31, 27, 22, 0.14),
+    4px 10px 22px rgba(31, 27, 22, 0.16),
+    inset -3px 0 0 #e4dac8,
+    inset -6px 0 0 #f6f0e4;
+  display: flex;
+  padding: 20px 18px 18px 22px;
+  overflow: hidden;
+}
+
+.shelf-book-page-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  color: #2f2820;
+}
+
+.shelf-book-page-heading {
+  font-family: var(--font-editorial);
+  font-weight: 700;
+  font-size: 1rem;
+  color: #1f1b16;
+}
+
+.shelf-book-page-sub {
+  font-size: 0.72rem;
+  color: #7c7162;
+  margin-top: 2px;
+}
+
+.shelf-book-page-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.shelf-book-page-lines span {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(124, 113, 98, 0.16);
+}
+
+.shelf-book-page-lines span:nth-child(2) {
+  width: 82%;
+}
+
+.shelf-book-page-lines span:nth-child(3) {
+  width: 90%;
+}
+
+.shelf-book-page-lines span:nth-child(4) {
+  width: 68%;
+}
+
+.shelf-book-page-count {
+  margin-top: auto;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #1e5245;
+}
+
+/* 可 3D 翻開的硬殼封面 */
+.shelf-book-cover {
+  position: absolute;
+  inset: 0 6px 0 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  border-radius: 5px 14px 14px 5px;
+  box-shadow: 0 12px 24px rgba(31, 27, 22, 0.22);
+}
+
+.shelf-book:hover:not(.is-opening) .shelf-book-cover,
+.shelf-book:focus-visible:not(.is-opening) .shelf-book-cover {
+  transform: rotateY(-18deg);
+}
+
+.shelf-book.is-opening .shelf-book-cover {
+  transform: rotateY(-158deg);
+  box-shadow: -8px 14px 28px rgba(31, 27, 22, 0.18);
+}
+
+.shelf-book-front,
+.shelf-book-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px 14px 14px 5px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.shelf-book-front {
+  background: linear-gradient(148deg, var(--book-cover-top) 0%, var(--book-cover-bottom) 100%);
+  color: #faf6ee;
+  padding: 14px 14px 14px 24px;
+  display: flex;
+  overflow: hidden;
+}
+
+.shelf-book-front::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0) 42%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  pointer-events: none;
+}
+
+/* 書封背面（暖白扉頁內襯，翻過 90° 不破綻） */
+.shelf-book-back {
+  transform: rotateY(180deg);
+  background: linear-gradient(90deg, #f7f1e6 0%, #ede4d3 100%);
+  border: 1px solid rgba(124, 113, 98, 0.22);
+}
+
+/* 左側立體書脊與壓線折溝 */
+.shelf-book-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 17px;
+  background: linear-gradient(
+    90deg,
+    var(--book-spine-dark) 0%,
+    rgba(255, 255, 255, 0.12) 48%,
+    rgba(0, 0, 0, 0.26) 80%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border-right: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+/* 燙金內框與正面排版 */
+.shelf-book-frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  border: 1px solid var(--book-gold);
+  border-radius: 3px 9px 9px 3px;
+  padding: 16px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.shelf-book-en-tag {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.12em;
+  color: rgba(248, 236, 206, 0.78);
+}
+
+.shelf-book-emblem {
+  margin-top: 22px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 250, 240, 0.12);
+  border: 1px solid var(--book-gold);
+  color: #f8ecce;
+}
+
+.shelf-book-title {
+  margin-top: 16px;
+  font-family: var(--font-editorial);
+  font-size: 1.38rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fffaf0;
+}
+
+.shelf-book-divider {
+  width: 34px;
+  height: 1.5px;
+  margin: 12px 0;
+  background: var(--book-gold);
+  border-radius: 999px;
+}
+
+.shelf-book-meta {
+  font-size: 0.78rem;
+  color: rgba(250, 245, 234, 0.85);
+}
+
+.shelf-book-cta {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fffaf0;
+  background: rgba(255, 250, 240, 0.14);
+  border: 1px solid rgba(255, 250, 240, 0.24);
+  transition: background 180ms ease;
+}
+
+.shelf-book:hover .shelf-book-cta {
+  background: rgba(255, 250, 240, 0.24);
+}
+
+/* 右上角待複習書籤帶 */
+.shelf-book-ribbon {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  z-index: 2;
+  min-width: 26px;
+  padding: 6px 6px 9px;
+  background: #c25934;
+  color: #fffaf0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-align: center;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.25);
+}
+
+.shelf-book-caption {
+  text-align: center;
+}
+
+.shelf-book-caption-stat {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* 書架木層板 */
+.bookshelf-plank {
+  height: 16px;
+  margin: 0 -24px;
+  border-radius: 0 0 22px 22px;
+  background: linear-gradient(180deg, #d7c3a5 0%, #c0a580 55%, #a78962 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.45),
+    0 6px 14px rgba(31, 27, 22, 0.08);
+}
+
+/* ===== 翻開後的精裝雙頁開本 ===== */
+@keyframes bookSpreadUnfold {
+  0% {
+    opacity: 0;
+    transform: perspective(1200px) rotateX(4deg) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) scale(1);
+  }
+}
+
+.open-book-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.open-book-wrapper.is-open {
+  animation: bookSpreadUnfold 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.open-book-wrapper.is-closing {
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 210ms ease, transform 210ms ease;
+}
+
+.open-book-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.open-book-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.open-book-spread {
+  --spread-accent: #1e5245;
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  box-shadow:
+    0 16px 40px rgba(31, 27, 22, 0.09),
+    0 2px 6px rgba(31, 27, 22, 0.05);
+  overflow: hidden;
+  min-height: 460px;
+}
+
+.open-book-spread.theme-english {
+  --spread-accent: #1e5245;
+}
+
+.open-book-spread.theme-math {
+  --spread-accent: #2c4e75;
+}
+
+.open-book-spread.theme-comm {
+  --spread-accent: #74422c;
+}
+
+/* 左頁：扉頁與分冊列表（右側帶柔和書脊中縫陰影） */
+.open-book-left-page {
+  padding: 24px 20px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-low) 0%,
+    var(--surface-low) 91%,
+    color-mix(in srgb, var(--border) 55%, var(--surface-low)) 100%
+  );
+  border-right: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.open-book-titleplate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.open-book-mini-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: #fffaf0;
+  flex-shrink: 0;
+  background: var(--spread-accent);
+  box-shadow: 0 4px 10px rgba(31, 27, 22, 0.14);
+}
+
+.open-book-en-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.open-book-heading {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: 1.32rem;
+  color: var(--text);
+}
+
+.open-book-tagline {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.open-book-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.open-book-mini-stat {
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.open-book-mini-stat strong {
+  font-size: 1.05rem;
+  color: var(--text);
+}
+
+.open-book-mini-stat span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.open-book-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.open-book-volume-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.open-book-volume-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.open-book-volume-item.active {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  color: var(--primary-on-soft);
+}
+
+.open-book-volume-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 6px 5px 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: var(--surface);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.open-book-volume-row.active {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.open-book-volume-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.open-book-volume-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.open-book-volume-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.open-book-volume-name {
+  font-size: 0.87rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-book-volume-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.open-book-volume-count {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.open-book-volume-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* 右頁：章節與頁數目錄 */
+.open-book-right-page {
+  padding: 24px 26px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--surface-low) 40%, var(--surface)) 0%,
+    var(--surface) 4%
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.open-book-toc-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.open-book-toc-title {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: 1.2rem;
+  color: var(--text);
+}
+
+.open-book-toc-sub {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.open-book-search {
+  position: relative;
+  width: 240px;
+  max-width: 100%;
+}
+
+.open-book-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.open-book-search-input {
+  padding-left: 34px;
+  font-size: 0.85rem;
+}
+
+.open-book-toc-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.open-book-chapter-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.open-book-chapter-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--spread-accent);
+  padding: 4px 2px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+.open-book-chapter-count {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.open-book-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.open-book-toc-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  background: var(--surface-low);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.open-book-toc-row:hover {
+  background: var(--surface);
+  border-color: var(--spread-accent);
+  transform: translateX(3px);
+}
+
+.open-book-page-pill {
+  flex-shrink: 0;
+  min-width: 54px;
+  text-align: center;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--spread-accent) 13%, var(--surface));
+  color: var(--spread-accent);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.open-book-toc-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.open-book-toc-item-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-book-toc-item-meta {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.open-book-toc-leader {
+  flex: 1;
+  min-width: 16px;
+  border-bottom: 1.5px dotted color-mix(in srgb, var(--border) 85%, transparent);
+  align-self: center;
+}
+
+.open-book-toc-go {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--spread-accent);
+}
+
+.open-book-empty {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 28px 18px;
+  gap: 8px;
+}
+
+.open-book-empty h4 {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+}
+
+.open-book-empty p {
+  margin: 0;
+  max-width: 400px;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.open-book-empty-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+@media (max-width: 860px) {
+  .bookshelf-row {
+    grid-template-columns: repeat(3, minmax(150px, 195px));
+    gap: 20px;
+  }
+
+  .open-book-spread {
+    grid-template-columns: 1fr;
+  }
+
+  .open-book-left-page {
+    border-right: none;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+    background: var(--surface-low);
+  }
+}
+
+@media (max-width: 600px) {
+  .bookshelf-cabinet {
+    padding: 20px 14px 0;
+  }
+
+  .bookshelf-row {
+    grid-template-columns: repeat(2, minmax(136px, 176px));
+    gap: 18px;
+  }
+
+  .bookshelf-plank {
+    margin: 0 -14px;
+  }
+
+  .shelf-book-title {
+    font-size: 1.15rem;
+  }
+
+  .open-book-right-page {
+    padding: 18px 16px;
+  }
+
+  .open-book-toc-leader {
+    display: none;
+  }
+
+  .open-book-search {
+    width: 100%;
+  }
+}

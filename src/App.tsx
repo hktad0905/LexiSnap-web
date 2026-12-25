@@ -488,6 +488,16 @@ export const App: React.FC = () => {
                   await refreshAll(true);
                   showToast(`已建立書籍「${title}」`);
                 }}
+                onUpdateBook={async (syncId, title, author, colorHex) => {
+                  await updateBookRemote(syncId, { title, author, coverColorHex: colorHex });
+                  await refreshAll(true);
+                  showToast("已更新書籍資訊");
+                }}
+                onDeleteBook={async (syncId) => {
+                  await softDeleteBookRemote(syncId);
+                  await refreshAll(true);
+                  showToast("已刪除書籍（將同步至手機）");
+                }}
                 onCreateCourse={async (subjectType, title, subtitle, colorHex) => {
                   await createMathCourseRemote({
                     userId,
