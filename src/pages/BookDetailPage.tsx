@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Edit3, GraduationCap, Star, Trash2, Upload, Volume2 } from "lucide-react";
 import { BookFormModal } from "../components/BookFormModal";
+import { compareChapterAndPage, normalizePageLabel } from "../lib/pageLabel";
 import { decodeKeyPoints } from "../lib/syncService";
 import { speakEnglish } from "../lib/tts";
 import {
@@ -40,7 +41,10 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
 
   const book = useMemo(() => books.find((b) => b.sync_id === bookId), [books, bookId]);
   const bookNotes = useMemo(
-    () => notes.filter((n) => n.book_sync_id === bookId),
+    () =>
+      notes
+        .filter((n) => n.book_sync_id === bookId)
+        .sort(compareChapterAndPage),
     [notes, bookId]
   );
   const bookVocab = useMemo(
@@ -141,7 +145,9 @@ export const BookDetailPage: React.FC<BookDetailPageProps> = ({
         ) : (
           <div style={{ display: "grid", gap: 14 }}>
             {bookNotes.map((note) => {
-              const header = [note.chapter, note.page_label].filter(Boolean).join(" ・ ") || "書頁重點筆記";
+              const header =
+                [note.chapter, normalizePageLabel(note.page_label)].filter(Boolean).join(" ・ ") ||
+                "書頁重點筆記";
               const points = decodeKeyPoints(note.key_points_json);
               return (
                 <div

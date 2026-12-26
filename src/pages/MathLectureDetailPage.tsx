@@ -1,6 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, Edit3, Maximize2, Trash2, Workflow, X } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  Maximize2,
+  Trash2,
+  Workflow,
+  X,
+} from "lucide-react";
 import { CommDiagramCard } from "../components/CommDiagramCard";
 import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { MathTermDrawer, type MathTermLookupState } from "../components/MathTermDrawer";
@@ -13,7 +23,7 @@ import {
   decodeMathTerms,
   normalizeSubjectTermKey,
 } from "../lib/mathSyncService";
-import { normalizePageLabel } from "../lib/pageLabel";
+import { compareChapterAndPage, normalizePageLabel } from "../lib/pageLabel";
 import { getPageImageSignedUrl } from "../lib/supabase";
 import { normalizeForLookup, tokenizeParagraph } from "../lib/wordTokenizer";
 import {
@@ -169,6 +179,23 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
   const lookupSeqRef = useRef(0);
 
   const course = useMemo(() => courses.find((c) => c.sync_id === courseId), [courses, courseId]);
+  const sortedCourseLectures = useMemo(
+    () =>
+      lectures
+        .filter((l) => l.course_sync_id === courseId)
+        .sort(compareChapterAndPage),
+    [lectures, courseId]
+  );
+  const currentLectureIndex = useMemo(
+    () => sortedCourseLectures.findIndex((l) => l.sync_id === lectureId),
+    [sortedCourseLectures, lectureId]
+  );
+  const prevLecture = currentLectureIndex > 0 ? sortedCourseLectures[currentLectureIndex - 1] : null;
+  const nextLecture =
+    currentLectureIndex >= 0 && currentLectureIndex < sortedCourseLectures.length - 1
+      ? sortedCourseLectures[currentLectureIndex + 1]
+      : null;
+
   const lecture = useMemo(
     () => lectures.find((l) => l.sync_id === lectureId),
     [lectures, lectureId]
@@ -227,6 +254,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
   useEffect(() => {
     let active = true;
     setImageUrl(null);
+    setTermLookup(null);
     if (lecture?.remote_image_path) {
       getPageImageSignedUrl(lecture.remote_image_path).then((url) => {
         if (active) setImageUrl(url);
@@ -235,7 +263,42 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     return () => {
       active = false;
     };
-  }, [lecture?.remote_image_path]);
+  }, [lecture?.sync_id, lecture?.remote_image_path]);
+
+  const goToSiblingLecture = (target: MathLectureRow | null) => {
+    if (!target || !course) return;
+    setZoomImage(false);
+    setTermLookup(null);
+    navigate(`${prefix}/courses/${course.sync_id}/lectures/${target.sync_id}`, {
+      replace: true,
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showEditMeta || zoomImage) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft" && prevLecture) {
+        e.preventDefault();
+        goToSiblingLecture(prevLecture);
+      } else if (e.key === "ArrowRight" && nextLecture) {
+        e.preventDefault();
+        goToSiblingLecture(nextLecture);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prevLecture?.sync_id, nextLecture?.sync_id, showEditMeta, zoomImage, course?.sync_id]);
 
   if (!lecture || !course) {
     return (
@@ -319,6 +382,42 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
       )
   );
 
+  const formatSiblingShortLabel = (item: MathLectureRow) => {
+    const p = normalizePageLabel(item.page_label);
+    return p || item.chapter || item.title_zh || "講義頁";
+  };
+
+  const renderPageNavigationStrip = (compact = false) => {
+    if (sortedCourseLectures.length <= 1) return null;
+    return (
+      <div className={`page-nav-strip ${compact ? "is-compact" : ""}`}>
+        <button
+          type="button"
+          className="btn btn-outline page-nav-btn"
+          disabled={!prevLecture}
+          onClick={() => goToSiblingLecture(prevLecture)}
+        >
+          <ChevronLeft size={16} />
+          <span>{prevLecture ? `上一頁（${formatSiblingShortLabel(prevLecture)}）` : "已是第一頁"}</span>
+        </button>
+
+        <div className="page-nav-indicator">
+          第 {currentLectureIndex + 1} / {sortedCourseLectures.length} 頁
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-outline page-nav-btn"
+          disabled={!nextLecture}
+          onClick={() => goToSiblingLecture(nextLecture)}
+        >
+          <span>{nextLecture ? `下一頁（${formatSiblingShortLabel(nextLecture)}）` : "已是最後一頁"}</span>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -341,7 +440,12 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {onUpdateLectureMeta && (
+          {/* 4. 頁面底部上一頁／下一頁快速翻頁列 */}
+      {sortedCourseLectures.length > 1 && (
+        <div style={{ marginTop: 22 }}>{renderPageNavigationStrip(false)}</div>
+      )}
+
+      {onUpdateLectureMeta && (
             <button
               type="button"
               className="btn btn-outline"
@@ -388,7 +492,12 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
               <Maximize2 size={14} /> 放大檢視原頁
             </button>
           </div>
+          {renderPageNavigationStrip(true)}
         </section>
+      )}
+
+      {!imageUrl && sortedCourseLectures.length > 1 && (
+        <div style={{ marginBottom: 16 }}>{renderPageNavigationStrip(false)}</div>
       )}
 
       {/* 2. 主閱讀工作區：左主欄為講義對照閱讀（緊貼原圖正下方方便對照），右輔欄為摘要／公式／名詞／題目 */}
@@ -636,6 +745,11 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
             <CommDiagramCard key={idx} diagram={diagram} index={idx} />
           ))}
         </section>
+      )}
+
+      {/* 4. 頁面底部上一頁／下一頁快速翻頁列 */}
+      {sortedCourseLectures.length > 1 && (
+        <div style={{ marginTop: 22 }}>{renderPageNavigationStrip(false)}</div>
       )}
 
       {onUpdateLectureMeta && (

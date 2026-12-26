@@ -1,11 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Edit3, Maximize2, Trash2, Volume2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  Maximize2,
+  Trash2,
+  Volume2,
+  X,
+} from "lucide-react";
 import { ClickableText } from "../components/ClickableText";
 import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { WordLookupDrawer, type WebLookupState } from "../components/WordLookupDrawer";
 import { getCachedWebLookup, lookupWordViaProxy } from "../lib/aiClient";
-import { normalizePageLabel } from "../lib/pageLabel";
+import { compareChapterAndPage, normalizePageLabel } from "../lib/pageLabel";
 import { getPageImageSignedUrl } from "../lib/supabase";
 import { decodeKeyPoints, decodePhrases } from "../lib/syncService";
 import { speakEnglish } from "../lib/tts";
@@ -46,6 +55,23 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   const lookupSeqRef = useRef(0);
 
   const book = useMemo(() => books.find((b) => b.sync_id === bookId), [books, bookId]);
+  const sortedBookNotes = useMemo(
+    () =>
+      notes
+        .filter((n) => n.book_sync_id === bookId)
+        .sort(compareChapterAndPage),
+    [notes, bookId]
+  );
+  const currentNoteIndex = useMemo(
+    () => sortedBookNotes.findIndex((n) => n.sync_id === noteId),
+    [sortedBookNotes, noteId]
+  );
+  const prevNote = currentNoteIndex > 0 ? sortedBookNotes[currentNoteIndex - 1] : null;
+  const nextNote =
+    currentNoteIndex >= 0 && currentNoteIndex < sortedBookNotes.length - 1
+      ? sortedBookNotes[currentNoteIndex + 1]
+      : null;
+
   const note = useMemo(() => notes.find((n) => n.sync_id === noteId), [notes, noteId]);
   const bookVocab = useMemo(
     () => vocab.filter((v) => v.book_sync_id === bookId),
@@ -64,6 +90,7 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   useEffect(() => {
     let active = true;
     setImageUrl(null);
+    setLookupState(null);
     if (note?.remote_image_path) {
       getPageImageSignedUrl(note.remote_image_path).then((url) => {
         if (active) setImageUrl(url);
@@ -72,7 +99,40 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     return () => {
       active = false;
     };
-  }, [note?.remote_image_path]);
+  }, [note?.sync_id, note?.remote_image_path]);
+
+  const goToSiblingNote = (target: ReadingNoteRow | null) => {
+    if (!target || !book) return;
+    setZoomImage(false);
+    setLookupState(null);
+    navigate(`/books/${book.sync_id}/notes/${target.sync_id}`, { replace: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showEditMeta || zoomImage) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft" && prevNote) {
+        e.preventDefault();
+        goToSiblingNote(prevNote);
+      } else if (e.key === "ArrowRight" && nextNote) {
+        e.preventDefault();
+        goToSiblingNote(nextNote);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prevNote?.sync_id, nextNote?.sync_id, showEditMeta, zoomImage, book?.sync_id]);
 
   if (!note || !book) {
     return (
@@ -164,6 +224,40 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     }
   };
 
+  const formatSiblingNoteLabel = (item: ReadingNoteRow) =>
+    normalizePageLabel(item.page_label) || item.chapter || "筆記頁";
+
+  const renderNoteNavStrip = (compact = false) => {
+    if (sortedBookNotes.length <= 1) return null;
+    return (
+      <div className={`page-nav-strip ${compact ? "is-compact" : ""}`}>
+        <button
+          type="button"
+          className="btn btn-outline page-nav-btn"
+          disabled={!prevNote}
+          onClick={() => goToSiblingNote(prevNote)}
+        >
+          <ChevronLeft size={16} />
+          <span>{prevNote ? `上一頁（${formatSiblingNoteLabel(prevNote)}）` : "已是第一頁"}</span>
+        </button>
+
+        <div className="page-nav-indicator">
+          第 {currentNoteIndex + 1} / {sortedBookNotes.length} 頁
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-outline page-nav-btn"
+          disabled={!nextNote}
+          onClick={() => goToSiblingNote(nextNote)}
+        >
+          <span>{nextNote ? `下一頁（${formatSiblingNoteLabel(nextNote)}）` : "已是最後一頁"}</span>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -182,7 +276,11 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {onUpdateNoteMeta && (
+          {sortedBookNotes.length > 1 && (
+        <div style={{ marginTop: 22 }}>{renderNoteNavStrip(false)}</div>
+      )}
+
+      {onUpdateNoteMeta && (
             <button
               type="button"
               className="btn btn-outline"
@@ -227,7 +325,12 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
               <Maximize2 size={14} /> 放大檢視原頁
             </button>
           </div>
+          {renderNoteNavStrip(true)}
         </section>
+      )}
+
+      {!imageUrl && sortedBookNotes.length > 1 && (
+        <div style={{ marginBottom: 16 }}>{renderNoteNavStrip(false)}</div>
       )}
 
       <div className="note-workspace">
@@ -315,6 +418,10 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
           setLookupState(null);
         }}
       />
+
+      {sortedBookNotes.length > 1 && (
+        <div style={{ marginTop: 22 }}>{renderNoteNavStrip(false)}</div>
+      )}
 
       {onUpdateNoteMeta && (
         <EditPageMetaModal

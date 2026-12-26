@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizePageLabel, stepPageLabel, suggestNextPageMeta } from "./pageLabel";
+import {
+  compareChapterAndPage,
+  normalizePageLabel,
+  stepPageLabel,
+  suggestNextPageMeta,
+} from "./pageLabel";
 
 describe("pageLabel utilities", () => {
   it("normalizes bare numbers, spaced p., and Chinese page labels consistently", () => {
@@ -33,5 +38,19 @@ describe("pageLabel utilities", () => {
     expect(suggestion.chapter).toBe("Ch.3-1");
     expect(suggestion.lastPageLabel).toBe("p.5");
     expect(suggestion.nextPageLabel).toBe("p.6");
+  });
+
+  it("sorts chapters and pages in ascending natural order", () => {
+    const items = [
+      { id: "p6", chapter: "Ch.3-1", page_label: "p.6", created_at: 300 },
+      { id: "c10", chapter: "Ch.3-10", page_label: "p.1", created_at: 400 },
+      { id: "p4", chapter: "Ch.3-1", page_label: "4", created_at: 100 },
+      { id: "p10", chapter: "Ch.3-1", page_label: "p.10", created_at: 250 },
+      { id: "p5", chapter: "Ch.3-1", page_label: "p.5", created_at: 200 },
+      { id: "c2", chapter: "Ch.3-2", page_label: "p.1", created_at: 350 },
+      { id: "none", chapter: "", page_label: "", created_at: 50 },
+    ];
+    const sortedIds = [...items].sort(compareChapterAndPage).map((i) => i.id);
+    expect(sortedIds).toEqual(["p4", "p5", "p6", "p10", "c2", "c10", "none"]);
   });
 });

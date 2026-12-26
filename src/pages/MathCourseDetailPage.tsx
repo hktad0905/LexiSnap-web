@@ -16,7 +16,7 @@ import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { MathCourseModal } from "../components/MathCourseModal";
 import { MathText } from "../components/MathText";
 import { decodeCommDiagrams, decodeMathFormulas } from "../lib/mathSyncService";
-import { normalizePageLabel } from "../lib/pageLabel";
+import { compareChapterAndPage, normalizePageLabel } from "../lib/pageLabel";
 import { speakEnglish } from "../lib/tts";
 import {
   MATH_DIFFICULTY_LABELS,
@@ -99,7 +99,10 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
 
   const course = useMemo(() => courses.find((c) => c.sync_id === courseId), [courses, courseId]);
   const courseLectures = useMemo(
-    () => lectures.filter((l) => l.course_sync_id === courseId),
+    () =>
+      lectures
+        .filter((l) => l.course_sync_id === courseId)
+        .sort(compareChapterAndPage),
     [lectures, courseId]
   );
   const courseProblems = useMemo(

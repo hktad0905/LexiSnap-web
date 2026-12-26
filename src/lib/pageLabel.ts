@@ -107,3 +107,66 @@ export function suggestNextPageMeta(
     hasHistory: true,
   };
 }
+
+function extractNumberTuple(raw: string | null | undefined): number[] {
+  const matches = (raw ?? "").match(/\d+/g);
+  if (!matches) return [];
+  return matches.map((m) => Number.parseInt(m, 10)).filter((n) => Number.isFinite(n));
+}
+
+function compareNumberTuples(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.length - b.length;
+}
+
+/**
+ * 依「章節自然順序（如 Ch.3-1 < Ch.3-2 < Ch.3-10）→ 頁碼由小到大（p.4 < p.5 < p.6 < p.10）→ 建立時間由舊到新」排序。
+ * 空白章節與空白頁碼一律排在同層級最後方。
+ */
+export function compareChapterAndPage(
+  a: { chapter?: string | null; page_label?: string | null; created_at?: number | null },
+  b: { chapter?: string | null; page_label?: string | null; created_at?: number | null }
+): number {
+  const chA = (a.chapter ?? "").trim();
+  const chB = (b.chapter ?? "").trim();
+  const emptyChA = !chA || chA === "未分章節";
+  const emptyChB = !chB || chB === "未分章節";
+  if (emptyChA !== emptyChB) return emptyChA ? 1 : -1;
+
+  if (!emptyChA && !emptyChB && chA.toLowerCase() !== chB.toLowerCase()) {
+    const chNumsA = extractNumberTuple(chA);
+    const chNumsB = extractNumberTuple(chB);
+    if (chNumsA.length > 0 && chNumsB.length > 0) {
+      const diff = compareNumberTuples(chNumsA, chNumsB);
+      if (diff !== 0) return diff;
+    } else if (chNumsA.length !== chNumsB.length) {
+      return chNumsA.length > 0 ? -1 : 1;
+    }
+    const lex = chA.localeCompare(chB, "zh-Hant", { numeric: true, sensitivity: "base" });
+    if (lex !== 0) return lex;
+  }
+
+  const pA = normalizePageLabel(a.page_label);
+  const pB = normalizePageLabel(b.page_label);
+  const emptyPA = !pA;
+  const emptyPB = !pB;
+  if (emptyPA !== emptyPB) return emptyPA ? 1 : -1;
+
+  if (!emptyPA && !emptyPB) {
+    const pNumsA = extractNumberTuple(pA);
+    const pNumsB = extractNumberTuple(pB);
+    if (pNumsA.length > 0 && pNumsB.length > 0) {
+      const diff = compareNumberTuples(pNumsA, pNumsB);
+      if (diff !== 0) return diff;
+    } else if (pNumsA.length !== pNumsB.length) {
+      return pNumsA.length > 0 ? -1 : 1;
+    }
+    const lex = pA.localeCompare(pB, "zh-Hant", { numeric: true, sensitivity: "base" });
+    if (lex !== 0) return lex;
+  }
+
+  return (a.created_at ?? 0) - (b.created_at ?? 0);
+}

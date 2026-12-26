@@ -472,6 +472,50 @@ select {
   color: var(--text-muted);
 }
 
+.page-nav-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.page-nav-strip.is-compact {
+  margin-top: 12px;
+  padding: 10px 4px 2px;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.page-nav-btn {
+  padding: 7px 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.page-nav-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.page-nav-indicator {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-radius: 999px;
+  padding: 5px 14px;
+  white-space: nowrap;
+}
+
 .lecture-reading-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.48fr) minmax(300px, 0.92fr);
