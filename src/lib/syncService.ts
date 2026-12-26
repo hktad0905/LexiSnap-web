@@ -1,3 +1,4 @@
+import { normalizePageLabel } from "./pageLabel";
 import { calculateNextSrs, type ReviewRating, type SrsScheduleResult } from "./quizEngine";
 import { supabase, uploadPageThumbnail } from "./supabase";
 import type {
@@ -171,6 +172,21 @@ export async function softDeleteNoteRemote(noteSyncId: string): Promise<void> {
   if (error) throw new Error(`刪除筆記失敗：${error.message}`);
 }
 
+export async function updateNoteMetaRemote(
+  noteSyncId: string,
+  patch: { chapter: string; pageLabel: string }
+): Promise<void> {
+  const { error } = await supabase
+    .from("reading_notes")
+    .update({
+      chapter: patch.chapter.trim(),
+      page_label: normalizePageLabel(patch.pageLabel),
+      updated_at: Date.now(),
+    })
+    .eq("sync_id", noteSyncId);
+  if (error) throw new Error(`更新筆記章節與頁數失敗：${error.message}`);
+}
+
 export async function saveAnalyzedNoteAndVocabRemote(params: {
   userId: string;
   bookSyncId: string;
@@ -197,7 +213,7 @@ export async function saveAnalyzedNoteAndVocabRemote(params: {
     user_id: params.userId,
     book_sync_id: params.bookSyncId,
     chapter: params.chapter.trim(),
-    page_label: params.pageLabel.trim(),
+    page_label: normalizePageLabel(params.pageLabel),
     remote_image_path: remoteImagePath,
     extracted_text: params.extractedText.trim(),
     summary_zh: params.summaryZh.trim(),

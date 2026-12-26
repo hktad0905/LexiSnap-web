@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, BookOpen, Maximize2, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Edit3, Maximize2, Trash2, Workflow, X } from "lucide-react";
 import { CommDiagramCard } from "../components/CommDiagramCard";
+import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { MathTermDrawer, type MathTermLookupState } from "../components/MathTermDrawer";
 import { MathText } from "../components/MathText";
 import { getCachedMathTermLookup, lookupMathTermViaProxy } from "../lib/mathAiClient";
@@ -12,6 +13,7 @@ import {
   decodeMathTerms,
   normalizeSubjectTermKey,
 } from "../lib/mathSyncService";
+import { normalizePageLabel } from "../lib/pageLabel";
 import { getPageImageSignedUrl } from "../lib/supabase";
 import { normalizeForLookup, tokenizeParagraph } from "../lib/wordTokenizer";
 import {
@@ -34,6 +36,10 @@ interface MathLectureDetailPageProps {
   lectures: MathLectureRow[];
   problems: MathProblemRow[];
   terms: SubjectTermRow[];
+  onUpdateLectureMeta?: (
+    lectureSyncId: string,
+    patch: { titleZh: string; chapter: string; pageLabel: string }
+  ) => Promise<void>;
   onDeleteLecture: (lectureSyncId: string) => Promise<void>;
   onSaveTerm?: (
     courseSyncId: string,
@@ -145,6 +151,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
   lectures,
   problems,
   terms: savedCourseTerms,
+  onUpdateLectureMeta,
   onDeleteLecture,
   onSaveTerm,
 }) => {
@@ -156,6 +163,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
 
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [zoomImage, setZoomImage] = useState(false);
+  const [showEditMeta, setShowEditMeta] = useState(false);
   const [viewMode, setViewMode] = useState<"bilingual" | "zh" | "en">("bilingual");
   const [termLookup, setTermLookup] = useState<MathTermLookupState | null>(null);
   const lookupSeqRef = useRef(0);
@@ -244,7 +252,8 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     );
   }
 
-  const locationLabel = [lecture.chapter, lecture.page_label].filter(Boolean).join(" ・ ");
+  const normalizedPage = normalizePageLabel(lecture.page_label);
+  const locationLabel = [lecture.chapter, normalizedPage].filter(Boolean).join(" ・ ");
 
   const handleWordClick = async (word: string, contextSentence: string) => {
     const cleaned = word.trim();
@@ -331,178 +340,60 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={async () => {
-            if (!window.confirm("確定刪除此頁講義？（已收錄的練習題與術語卡將保留）")) return;
-            await onDeleteLecture(lecture.sync_id);
-            navigate(`${prefix}/courses/${course.sync_id}`);
-          }}
-        >
-          <Trash2 size={16} /> 刪除講義
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {onUpdateLectureMeta && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setShowEditMeta(true)}
+            >
+              <Edit3 size={16} /> 編輯章節／頁數
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={async () => {
+              if (!window.confirm("確定刪除此頁講義？（已收錄的練習題與術語卡將保留）")) return;
+              await onDeleteLecture(lecture.sync_id);
+              navigate(`${prefix}/courses/${course.sync_id}`);
+            }}
+          >
+            <Trash2 size={16} /> 刪除講義
+          </button>
+        </div>
       </div>
 
-      {/* 通訊系統方塊圖／波形／頻譜／星座圖拆解區（僅通訊模式顯示，訊號流向鏈更寬敞清晰） */}
-      {isComm && diagrams.length > 0 && (
-        <section style={{ display: "grid", gap: 14, marginBottom: 20 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Workflow size={18} color="var(--primary)" />
-            <strong style={{ fontSize: "1.06rem" }}>
-              系統方塊圖與時頻訊號拆解（{diagrams.length}）
-            </strong>
+      {/* 1. 最上方：原始截圖／拍照大圖完整呈現（不裁切公式或波形圖） */}
+      {imageUrl && (
+        <section className="lecture-hero-image-card">
+          <div className="lecture-hero-image-frame">
+            <img
+              src={imageUrl}
+              alt={`${meta.shortTitle}講義原頁截圖`}
+              className="lecture-hero-image"
+              onClick={() => setZoomImage(true)}
+            />
           </div>
-          {diagrams.map((diagram, idx) => (
-            <CommDiagramCard key={idx} diagram={diagram} index={idx} />
-          ))}
+          <div className="lecture-hero-image-caption">
+            <span>
+              原頁講義截圖{locationLabel ? `（${locationLabel}）` : ""} ・ 點擊圖片可全螢幕放大
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setZoomImage(true)}
+              style={{ padding: "5px 11px", fontSize: "0.82rem" }}
+            >
+              <Maximize2 size={14} /> 放大檢視原頁
+            </button>
+          </div>
         </section>
       )}
 
-      <div className="note-workspace">
-        {/* 左欄：原頁縮圖 ＋ 核心摘要 ＋ 重點公式卡 ＋ 本頁專有名詞與縮寫 ＋ 本頁題目快捷 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {imageUrl && (
-            <div className="card" style={{ padding: 10 }}>
-              <div style={{ position: "relative" }}>
-                <img
-                  src={imageUrl}
-                  alt={`${meta.shortTitle}講義原頁縮圖`}
-                  onClick={() => setZoomImage(true)}
-                  style={{
-                    width: "100%",
-                    maxHeight: 280,
-                    objectFit: "cover",
-                    borderRadius: 12,
-                    cursor: "zoom-in",
-                    display: "block",
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setZoomImage(true)}
-                  style={{
-                    position: "absolute",
-                    right: 10,
-                    bottom: 10,
-                    background: "var(--surface)",
-                    padding: "6px 10px",
-                    fontSize: "0.8rem",
-                  }}
-                >
-                  <Maximize2 size={14} /> 放大檢視原頁
-                </button>
-              </div>
-            </div>
-          )}
-
-          {lecture.summary_zh && (
-            <div className="card-soft">
-              <div style={{ fontWeight: 700, marginBottom: 6 }}>本頁核心觀念摘要</div>
-              <MathText text={lecture.summary_zh} />
-            </div>
-          )}
-
-          {formulas.length > 0 && (
-            <div className="card" style={{ display: "grid", gap: 12 }}>
-              <div style={{ fontWeight: 700 }}>本頁核心公式（{formulas.length}）</div>
-              {formulas.map((f, idx) => (
-                <div key={idx} className="math-formula-card">
-                  <div className="badge-row" style={{ marginBottom: 6 }}>
-                    <strong style={{ color: "var(--primary)" }}>{f.nameZh}</strong>
-                    {f.nameEn && (
-                      <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
-                        {f.nameEn}
-                      </span>
-                    )}
-                  </div>
-                  <div className="math-formula-box">
-                    <MathText text={f.formulaLatex} displayMode="formula-block" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {pageTerms.length > 0 && (
-            <div className="card" style={{ display: "grid", gap: 10 }}>
-              <div style={{ fontWeight: 700 }}>
-                {isComm ? "本頁縮寫與專有名詞快查（0 Token）" : "本頁核心名詞對照（0 Token）"}
-              </div>
-              <div className="badge-row">
-                {pageTerms.map((t, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className="chip"
-                    onClick={() =>
-                      setTermLookup({
-                        queriedTerm: t.acronym || t.termEn,
-                        isLoading: false,
-                        result: t,
-                        sourceLabel: "page",
-                      })
-                    }
-                  >
-                    {t.acronym ? `${t.acronym}｜` : ""}
-                    {t.termEn}・{t.termZh}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {lectureProblems.length > 0 && (
-            <div className="card" style={{ display: "grid", gap: 10 }}>
-              <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
-                <BookOpen size={17} color="var(--primary)" />
-                本頁收錄題目（{lectureProblems.length}）
-              </div>
-              {lectureProblems.map((prob) => {
-                const pType = normalizeProblemType(prob.problem_type);
-                const isMcq = pType === "CONCEPT_MCQ";
-                return (
-                  <div
-                    key={prob.sync_id}
-                    className="math-sub-box"
-                    style={{ cursor: "pointer" }}
-                    onClick={() => navigate(`${prefix}/problems/${prob.sync_id}`)}
-                  >
-                    <div className="badge-row" style={{ marginBottom: 4 }}>
-                      <strong>{prob.problem_label || "練習題"}</strong>
-                      {(isComm || isMcq) && (
-                        <span className={`badge ${isMcq ? "badge-comm-mcq" : "badge-new"}`}>
-                          {MATH_PROBLEM_TYPE_LABELS[pType]}
-                        </span>
-                      )}
-                      {prob.topic_tag && <span className="badge badge-new">{prob.topic_tag}</span>}
-                      <span
-                        className={`badge ${
-                          prob.mastery_state === "MASTERED"
-                            ? "badge-mastered"
-                            : prob.mastery_state === "LEARNING"
-                              ? "badge-learning"
-                              : "badge-new"
-                        }`}
-                      >
-                        {MATH_MASTERY_LABELS[prob.mastery_state]}
-                      </span>
-                      {prob.wrong_count > 0 && (
-                        <span className="badge badge-danger-soft">錯 {prob.wrong_count} 次</span>
-                      )}
-                    </div>
-                    <div style={{ fontSize: "0.88rem" }}>
-                      <MathText text={prob.statement_zh_latex || prob.statement_en_latex} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* 右欄：統一單一閱讀區塊（中英對照／純中文／純英文） */}
+      {/* 2. 主閱讀工作區：左主欄為講義對照閱讀（緊貼原圖正下方方便對照），右輔欄為摘要／公式／名詞／題目 */}
+      <div className="lecture-reading-layout">
+        {/* 左主欄：統一單一閱讀區塊（中英對照／純中文／純英文） */}
         <div className="card lecture-unified-reader">
           <div className="lecture-reader-header">
             <div>
@@ -623,7 +514,143 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
             </div>
           )}
         </div>
+
+        {/* 右輔欄：核心摘要 ＋ 重點公式卡 ＋ 本頁專有名詞與縮寫 ＋ 本頁題目快捷 */}
+        <div className="lecture-side-stack">
+          {lecture.summary_zh && (
+            <div className="card-soft">
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>本頁核心觀念摘要</div>
+              <MathText text={lecture.summary_zh} />
+            </div>
+          )}
+
+          {formulas.length > 0 && (
+            <div className="card" style={{ display: "grid", gap: 12 }}>
+              <div style={{ fontWeight: 700 }}>本頁核心公式（{formulas.length}）</div>
+              {formulas.map((f, idx) => (
+                <div key={idx} className="math-formula-card">
+                  <div className="badge-row" style={{ marginBottom: 6 }}>
+                    <strong style={{ color: "var(--primary)" }}>{f.nameZh}</strong>
+                    {f.nameEn && (
+                      <span style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                        {f.nameEn}
+                      </span>
+                    )}
+                  </div>
+                  <div className="math-formula-box">
+                    <MathText text={f.formulaLatex} displayMode="formula-block" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {pageTerms.length > 0 && (
+            <div className="card" style={{ display: "grid", gap: 10 }}>
+              <div style={{ fontWeight: 700 }}>
+                {isComm ? "本頁縮寫與專有名詞快查（0 Token）" : "本頁核心名詞對照（0 Token）"}
+              </div>
+              <div className="badge-row">
+                {pageTerms.map((t, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className="chip"
+                    onClick={() =>
+                      setTermLookup({
+                        queriedTerm: t.acronym || t.termEn,
+                        isLoading: false,
+                        result: t,
+                        sourceLabel: "page",
+                      })
+                    }
+                  >
+                    {t.acronym ? `${t.acronym}｜` : ""}
+                    {t.termEn}・{t.termZh}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {lectureProblems.length > 0 && (
+            <div className="card" style={{ display: "grid", gap: 10 }}>
+              <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>
+                <BookOpen size={17} color="var(--primary)" />
+                本頁收錄題目（{lectureProblems.length}）
+              </div>
+              {lectureProblems.map((prob) => {
+                const pType = normalizeProblemType(prob.problem_type);
+                const isMcq = pType === "CONCEPT_MCQ";
+                return (
+                  <div
+                    key={prob.sync_id}
+                    className="math-sub-box"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => navigate(`${prefix}/problems/${prob.sync_id}`)}
+                  >
+                    <div className="badge-row" style={{ marginBottom: 4 }}>
+                      <strong>{prob.problem_label || "練習題"}</strong>
+                      {(isComm || isMcq) && (
+                        <span className={`badge ${isMcq ? "badge-comm-mcq" : "badge-new"}`}>
+                          {MATH_PROBLEM_TYPE_LABELS[pType]}
+                        </span>
+                      )}
+                      {prob.topic_tag && <span className="badge badge-new">{prob.topic_tag}</span>}
+                      <span
+                        className={`badge ${
+                          prob.mastery_state === "MASTERED"
+                            ? "badge-mastered"
+                            : prob.mastery_state === "LEARNING"
+                              ? "badge-learning"
+                              : "badge-new"
+                        }`}
+                      >
+                        {MATH_MASTERY_LABELS[prob.mastery_state]}
+                      </span>
+                      {prob.wrong_count > 0 && (
+                        <span className="badge badge-danger-soft">錯 {prob.wrong_count} 次</span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: "0.88rem" }}>
+                      <MathText text={prob.statement_zh_latex || prob.statement_en_latex} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* 3. 下方深度拆解區：系統方塊圖／波形／頻譜／星座圖（不搶佔首屏原頁截圖） */}
+      {isComm && diagrams.length > 0 && (
+        <section style={{ display: "grid", gap: 14, marginTop: 22 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Workflow size={18} color="var(--primary)" />
+            <strong style={{ fontSize: "1.06rem" }}>
+              系統方塊圖與時頻訊號拆解（{diagrams.length}）
+            </strong>
+          </div>
+          {diagrams.map((diagram, idx) => (
+            <CommDiagramCard key={idx} diagram={diagram} index={idx} />
+          ))}
+        </section>
+      )}
+
+      {onUpdateLectureMeta && (
+        <EditPageMetaModal
+          open={showEditMeta}
+          modalTitle="編輯講義標題、章節與頁數"
+          showTitleField
+          initialTitle={lecture.title_zh}
+          initialChapter={lecture.chapter}
+          initialPageLabel={lecture.page_label}
+          chapterPlaceholder={meta.chapterPlaceholder}
+          onClose={() => setShowEditMeta(false)}
+          onSave={(values) => onUpdateLectureMeta(lecture.sync_id, values)}
+        />
+      )}
 
       <MathTermDrawer
         state={termLookup}

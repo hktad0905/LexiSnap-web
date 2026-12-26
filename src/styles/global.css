@@ -427,6 +427,123 @@ select {
   align-items: start;
 }
 
+/* ===== 講義／書頁詳情頁：原頁截圖置頂 ＋ 雙欄閱讀工作區 ===== */
+.lecture-hero-image-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 14px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.lecture-hero-image-frame {
+  position: relative;
+  width: 100%;
+  background: linear-gradient(180deg, #faf6ee 0%, #f3ede0 100%);
+  border: 1px solid rgba(185, 171, 148, 0.35);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+
+.lecture-hero-image {
+  max-width: 100%;
+  max-height: 460px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  cursor: zoom-in;
+  display: block;
+}
+
+.lecture-hero-image-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 0 4px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.lecture-reading-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(300px, 0.92fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.lecture-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-stepper-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.page-stepper-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.page-step-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-variant);
+  color: var(--text);
+  border-radius: 10px;
+  min-width: 36px;
+  padding: 0 9px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.page-step-btn:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.page-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.meta-autofill-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: rgba(30, 82, 69, 0.06);
+  border: 1px dashed rgba(30, 82, 69, 0.24);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+@media (max-width: 960px) {
+  .lecture-reading-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .lecture-hero-image {
+    max-height: 360px;
+  }
+}
+
 .english-passage {
   font-family: "Newsreader", Georgia, "Times New Roman", serif;
   font-size: 1.15rem;

@@ -1,3 +1,4 @@
+import { normalizePageLabel } from "./pageLabel";
 import { calculateNextSrs, type ReviewRating, type SrsScheduleResult } from "./quizEngine";
 import { supabase, uploadPageThumbnail } from "./supabase";
 import {
@@ -310,6 +311,22 @@ export async function updateMathCourseRemote(
   if (error) throw new Error(`更新課程失敗：${error.message}`);
 }
 
+export async function updateMathLectureMetaRemote(
+  lectureSyncId: string,
+  patch: { titleZh: string; chapter: string; pageLabel: string }
+): Promise<void> {
+  const { error } = await supabase
+    .from("math_lectures")
+    .update({
+      title_zh: patch.titleZh.trim(),
+      chapter: patch.chapter.trim(),
+      page_label: normalizePageLabel(patch.pageLabel),
+      updated_at: Date.now(),
+    })
+    .eq("sync_id", lectureSyncId);
+  if (error) throw new Error(`更新講義章節與頁數失敗：${error.message}`);
+}
+
 export async function softDeleteMathCourseRemote(courseSyncId: string): Promise<void> {
   const now = Date.now();
   await supabase
@@ -551,7 +568,7 @@ export async function saveAnalyzedMathLectureRemote(params: {
     user_id: params.userId,
     course_sync_id: params.courseSyncId,
     chapter: params.chapter.trim(),
-    page_label: params.pageLabel.trim(),
+    page_label: normalizePageLabel(params.pageLabel),
     remote_image_path: remoteImagePath,
     title_zh: params.titleZh.trim(),
     summary_zh: params.summaryZh.trim(),

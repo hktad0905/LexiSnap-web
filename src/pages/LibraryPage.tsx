@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { BookFormModal } from "../components/BookFormModal";
 import { MathCourseModal } from "../components/MathCourseModal";
+import { normalizePageLabel } from "../lib/pageLabel";
 import {
   normalizeSubjectType,
   type MathCourseRow,
@@ -343,7 +344,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             parentId: n.book_sync_id,
             parentTitle: bookTitleMap.get(n.book_sync_id) ?? "英文書籍",
             chapter: (n.chapter || "").trim() || "未分章節",
-            pageLabel: (n.page_label || "").trim(),
+            pageLabel: normalizePageLabel(n.page_label),
             title: summarizeEnglishNoteTitle(n),
             excerpt: (n.summary_zh || "").trim(),
             metaTag: vCount > 0 ? `${vCount} 個單字` : "閱讀筆記",
@@ -390,7 +391,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           parentId: l.course_sync_id,
           parentTitle: courseTitleMap.get(l.course_sync_id) ?? (isComm ? "通訊導論" : "微積分"),
           chapter: (l.chapter || "").trim() || "未分章節",
-          pageLabel: (l.page_label || "").trim(),
+          pageLabel: normalizePageLabel(l.page_label),
           title: (l.title_zh || "").trim() || "講義翻譯頁",
           excerpt: (l.summary_zh || "").trim(),
           metaTag: tags.length > 0 ? tags.join(" · ") : "講義對照",

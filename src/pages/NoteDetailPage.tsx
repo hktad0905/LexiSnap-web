@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Maximize2, Trash2, Volume2, X } from "lucide-react";
+import { ArrowLeft, Edit3, Maximize2, Trash2, Volume2, X } from "lucide-react";
 import { ClickableText } from "../components/ClickableText";
+import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { WordLookupDrawer, type WebLookupState } from "../components/WordLookupDrawer";
 import { getCachedWebLookup, lookupWordViaProxy } from "../lib/aiClient";
+import { normalizePageLabel } from "../lib/pageLabel";
 import { getPageImageSignedUrl } from "../lib/supabase";
 import { decodeKeyPoints, decodePhrases } from "../lib/syncService";
 import { speakEnglish } from "../lib/tts";
@@ -20,6 +22,10 @@ interface NoteDetailPageProps {
   notes: ReadingNoteRow[];
   vocab: VocabEntryRow[];
   onAddVocab: (bookSyncId: string, noteSyncId: string, v: SuggestedVocab) => Promise<void>;
+  onUpdateNoteMeta?: (
+    noteSyncId: string,
+    patch: { chapter: string; pageLabel: string }
+  ) => Promise<void>;
   onDeleteNote: (noteSyncId: string) => Promise<void>;
 }
 
@@ -28,12 +34,14 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   notes,
   vocab,
   onAddVocab,
+  onUpdateNoteMeta,
   onDeleteNote,
 }) => {
   const { bookId, noteId } = useParams();
   const navigate = useNavigate();
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [zoomImage, setZoomImage] = useState(false);
+  const [showEditMeta, setShowEditMeta] = useState(false);
   const [lookupState, setLookupState] = useState<WebLookupState | null>(null);
   const lookupSeqRef = useRef(0);
 
@@ -81,7 +89,8 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     );
   }
 
-  const headerTitle = [note.chapter, note.page_label].filter(Boolean).join(" ・ ") || "書頁重點筆記";
+  const normalizedPage = normalizePageLabel(note.page_label);
+  const headerTitle = [note.chapter, normalizedPage].filter(Boolean).join(" ・ ") || "書頁重點筆記";
   const keyPoints = decodeKeyPoints(note.key_points_json);
   const phrases = decodePhrases(note.phrases_json);
 
@@ -172,57 +181,58 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={async () => {
-            if (!window.confirm("確定刪除此頁筆記？（已收錄的單字將保留）")) return;
-            await onDeleteNote(note.sync_id);
-            navigate(`/books/${book.sync_id}`);
-          }}
-        >
-          <Trash2 size={16} /> 刪除筆記
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {onUpdateNoteMeta && (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setShowEditMeta(true)}
+            >
+              <Edit3 size={16} /> 編輯章節／頁數
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={async () => {
+              if (!window.confirm("確定刪除此頁筆記？（已收錄的單字將保留）")) return;
+              await onDeleteNote(note.sync_id);
+              navigate(`/books/${book.sync_id}`);
+            }}
+          >
+            <Trash2 size={16} /> 刪除筆記
+          </button>
+        </div>
       </div>
 
-      <div className="note-workspace">
-        {/* 左欄：原書照片縮圖 ＋ 重點摘要 ＋ 核心條列 ＋ 片語 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {imageUrl && (
-            <div className="card" style={{ padding: 10 }}>
-              <div style={{ position: "relative" }}>
-                <img
-                  src={imageUrl}
-                  alt="書頁照片縮圖"
-                  onClick={() => setZoomImage(true)}
-                  style={{
-                    width: "100%",
-                    maxHeight: 280,
-                    objectFit: "cover",
-                    borderRadius: 12,
-                    cursor: "zoom-in",
-                    display: "block",
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setZoomImage(true)}
-                  style={{
-                    position: "absolute",
-                    right: 10,
-                    bottom: 10,
-                    background: "var(--surface)",
-                    padding: "6px 10px",
-                    fontSize: "0.8rem",
-                  }}
-                >
-                  <Maximize2 size={14} /> 放大檢視原頁
-                </button>
-              </div>
-            </div>
-          )}
+      {/* 最上方：原書照片大圖完整呈現（不裁切） */}
+      {imageUrl && (
+        <section className="lecture-hero-image-card">
+          <div className="lecture-hero-image-frame">
+            <img
+              src={imageUrl}
+              alt="書頁原頁照片"
+              className="lecture-hero-image"
+              onClick={() => setZoomImage(true)}
+            />
+          </div>
+          <div className="lecture-hero-image-caption">
+            <span>原書頁照片（{headerTitle}） ・ 點擊圖片可全螢幕放大</span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => setZoomImage(true)}
+              style={{ padding: "5px 11px", fontSize: "0.82rem" }}
+            >
+              <Maximize2 size={14} /> 放大檢視原頁
+            </button>
+          </div>
+        </section>
+      )}
 
+      <div className="note-workspace">
+        {/* 左欄：重點摘要 ＋ 核心條列 ＋ 片語 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="card-soft">
             <div style={{ fontWeight: 700, marginBottom: 6 }}>本頁重點摘要</div>
             <p style={{ margin: 0 }}>{note.summary_zh}</p>
@@ -305,6 +315,20 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
           setLookupState(null);
         }}
       />
+
+      {onUpdateNoteMeta && (
+        <EditPageMetaModal
+          open={showEditMeta}
+          modalTitle="編輯書頁章節與頁數"
+          initialChapter={note.chapter}
+          initialPageLabel={note.page_label}
+          chapterPlaceholder="例如 Chapter 2"
+          onClose={() => setShowEditMeta(false)}
+          onSave={({ chapter, pageLabel }) =>
+            onUpdateNoteMeta(note.sync_id, { chapter, pageLabel })
+          }
+        />
+      )}
 
       {zoomImage && imageUrl && (
         <div className="modal-overlay" onClick={() => setZoomImage(false)}>

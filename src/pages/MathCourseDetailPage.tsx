@@ -12,9 +12,11 @@ import {
   Upload,
   Volume2,
 } from "lucide-react";
+import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { MathCourseModal } from "../components/MathCourseModal";
 import { MathText } from "../components/MathText";
 import { decodeCommDiagrams, decodeMathFormulas } from "../lib/mathSyncService";
+import { normalizePageLabel } from "../lib/pageLabel";
 import { speakEnglish } from "../lib/tts";
 import {
   MATH_DIFFICULTY_LABELS,
@@ -43,6 +45,10 @@ interface MathCourseDetailPageProps {
     colorHex: string
   ) => Promise<void>;
   onDeleteCourse: (syncId: string) => Promise<void>;
+  onUpdateLectureMeta?: (
+    lectureSyncId: string,
+    patch: { titleZh: string; chapter: string; pageLabel: string }
+  ) => Promise<void>;
   onDeleteLecture: (lectureSyncId: string) => Promise<void>;
   onToggleProblemStar: (problem: MathProblemRow) => Promise<void>;
   onDeleteProblem: (problemSyncId: string) => Promise<void>;
@@ -61,6 +67,7 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
   terms,
   onUpdateCourse,
   onDeleteCourse,
+  onUpdateLectureMeta,
   onDeleteLecture,
   onToggleProblemStar,
   onDeleteProblem,
@@ -80,6 +87,7 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
   const [termFilter, setTermFilter] = useState<TermFilter>("ALL");
   const [termQuery, setTermQuery] = useState("");
   const [showEdit, setShowEdit] = useState(false);
+  const [editingLecture, setEditingLecture] = useState<MathLectureRow | null>(null);
 
   useEffect(() => {
     setTab("lectures");
@@ -329,7 +337,8 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
         ) : (
           <div style={{ display: "grid", gap: 14 }}>
             {courseLectures.map((lecture) => {
-              const loc = [lecture.chapter, lecture.page_label].filter(Boolean).join(" ・ ");
+              const normalizedPage = normalizePageLabel(lecture.page_label);
+              const loc = [lecture.chapter, normalizedPage].filter(Boolean).join(" ・ ");
               const formulas = decodeMathFormulas(lecture.formulas_json);
               const diagrams = decodeCommDiagrams(lecture.diagrams_json);
               const linkedCount = courseProblems.filter(
@@ -363,24 +372,39 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
                         </div>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title="刪除此講義頁"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        if (
-                          !window.confirm(
-                            "確定刪除此講義頁？（已收錄的練習題與縮寫術語卡將保留）"
-                          )
-                        ) {
-                          return;
-                        }
-                        await onDeleteLecture(lecture.sync_id);
-                      }}
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      {onUpdateLectureMeta && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title="編輯章節與頁數"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingLecture(lecture);
+                          }}
+                        >
+                          <Edit3 size={16} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="刪除此講義頁"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (
+                            !window.confirm(
+                              "確定刪除此講義頁？（已收錄的練習題與縮寫術語卡將保留）"
+                            )
+                          ) {
+                            return;
+                          }
+                          await onDeleteLecture(lecture.sync_id);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
 
                   {lecture.summary_zh && (
@@ -750,6 +774,20 @@ export const MathCourseDetailPage: React.FC<MathCourseDetailPageProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {onUpdateLectureMeta && editingLecture && (
+        <EditPageMetaModal
+          open={Boolean(editingLecture)}
+          modalTitle="編輯講義標題、章節與頁數"
+          showTitleField
+          initialTitle={editingLecture.title_zh}
+          initialChapter={editingLecture.chapter}
+          initialPageLabel={editingLecture.page_label}
+          chapterPlaceholder={meta.chapterPlaceholder}
+          onClose={() => setEditingLecture(null)}
+          onSave={(values) => onUpdateLectureMeta(editingLecture.sync_id, values)}
+        />
       )}
 
       {showEdit && (

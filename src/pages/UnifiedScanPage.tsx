@@ -38,6 +38,11 @@ import {
 } from "../lib/aiClient";
 import { compressBookImageFile, type CompressedBookImage } from "../lib/imageCompressor";
 import { analyzeMathLectureViaProxy } from "../lib/mathAiClient";
+import {
+  normalizePageLabel,
+  stepPageLabel,
+  suggestNextPageMeta,
+} from "../lib/pageLabel";
 import { isPdfFile, loadPdfDocument, type LoadedPdfHandle } from "../lib/pdfRenderer";
 import { speakEnglish } from "../lib/tts";
 import { normalizeForLookup } from "../lib/wordTokenizer";
@@ -53,6 +58,7 @@ import {
   type MathAcademicTerm,
   type MathCourseRow,
   type MathLectureAnalysisResult,
+  type MathLectureRow,
   type SubjectType,
 } from "../types/mathModels";
 import {
@@ -60,6 +66,7 @@ import {
   formatDifficultyZh,
   type BookRow,
   type PageAnalysisResult,
+  type ReadingNoteRow,
   type SuggestedVocab,
   type TargetDifficulty,
   type VocabEntryRow,
@@ -152,8 +159,10 @@ const CONFIDENCE_LABELS: Record<ClassificationConfidence, string> = {
 interface UnifiedScanPageProps {
   userId: string;
   books: BookRow[];
+  notes: ReadingNoteRow[];
   vocab: VocabEntryRow[];
   mathCourses: MathCourseRow[];
+  mathLectures: MathLectureRow[];
   onCreateBook: (title: string, author: string, colorHex: string) => Promise<BookRow>;
   onCreateCourse: (
     subjectType: SubjectType,
@@ -210,8 +219,10 @@ interface UnifiedScanPageProps {
 export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   userId,
   books,
+  notes,
   vocab,
   mathCourses,
+  mathLectures,
   onCreateBook,
   onCreateCourse,
   onSaveEnglishRemote,
@@ -255,6 +266,8 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   });
   const [chapter, setChapter] = useState("");
   const [pageLabel, setPageLabel] = useState("");
+  const [chapterDirty, setChapterDirty] = useState(false);
+  const [pageLabelDirty, setPageLabelDirty] = useState(false);
   const [difficulty, setDifficulty] = useState<TargetDifficulty>("B1_PLUS");
 
   // 檔案與 PDF 狀態（返回預覽改派科目時全程保留）
@@ -356,6 +369,39 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   }, [commOnlyCourses, selectedCommCourseId]);
 
   useEffect(() => {
+    if (pdfHandle) return;
+    const activeTarget: ScanTargetCategory | null =
+      dispatchSelection !== "AUTO" ? dispatchSelection : (aiClassification?.category ?? null);
+    if (!activeTarget) return;
+
+    const targetRecords =
+      activeTarget === "ENGLISH"
+        ? notes.filter((n) => n.book_sync_id === selectedBookId)
+        : activeTarget === "MATH"
+          ? mathLectures.filter((l) => l.course_sync_id === selectedMathCourseId)
+          : mathLectures.filter((l) => l.course_sync_id === selectedCommCourseId);
+
+    const suggested = suggestNextPageMeta(targetRecords);
+    if (!chapterDirty && suggested.chapter) {
+      setChapter(suggested.chapter);
+    }
+    if (!pageLabelDirty && suggested.nextPageLabel) {
+      setPageLabel(suggested.nextPageLabel);
+    }
+  }, [
+    dispatchSelection,
+    aiClassification?.category,
+    selectedBookId,
+    selectedMathCourseId,
+    selectedCommCourseId,
+    notes,
+    mathLectures,
+    pdfHandle,
+    chapterDirty,
+    pageLabelDirty,
+  ]);
+
+  useEffect(() => {
     return () => {
       if (pdfHandle) {
         void pdfHandle.destroy();
@@ -387,7 +433,8 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     try {
       const processed = await handle.renderPage(safePage);
       setCompressed(processed);
-      setPageLabel(`p. ${safePage}`);
+      setPageLabel(`p.${safePage}`);
+      setPageLabelDirty(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : `無法渲染 PDF 第 ${safePage} 頁`);
     } finally {
@@ -802,7 +849,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         userId,
         bookSyncId: targetBookId,
         chapter,
-        pageLabel,
+        pageLabel: normalizePageLabel(pageLabel),
         thumbnailBlob: compressed?.thumbnailBlob ?? null,
         extractedText: englishAnalysis.extractedText,
         summaryZh: englishSummaryDraft,
@@ -885,7 +932,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
           userId,
           bookSyncId: targetBookId,
           chapter,
-          pageLabel: `p. ${item.pageNumber}`,
+          pageLabel: `p.${item.pageNumber}`,
           thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
           extractedText: pageAnalysis.extractedText,
           summaryZh: pageAnalysis.pageSummaryZh,
@@ -932,7 +979,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         courseSyncId: targetCourseId,
         subjectType,
         chapter,
-        pageLabel,
+        pageLabel: normalizePageLabel(pageLabel),
         thumbnailBlob: compressed?.thumbnailBlob ?? null,
         titleZh: mathTitleDraft.trim() || mathAnalysis.titleZh || `${meta.shortTitle}講義筆記`,
         summaryZh: mathSummaryDraft.trim(),
@@ -1022,7 +1069,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
           courseSyncId: targetCourseId,
           subjectType,
           chapter,
-          pageLabel: `p. ${item.pageNumber}`,
+          pageLabel: `p.${item.pageNumber}`,
           thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
           titleZh: pageAnalysis.titleZh || `${meta.shortTitle}講義 p. ${item.pageNumber}`,
           summaryZh: pageAnalysis.summaryZh || "",
@@ -2994,25 +3041,104 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                 </div>
               )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1.3fr 0.7fr", gap: 10 }}>
-                <input
-                  className="input"
-                  value={chapter}
-                  onChange={(e) => setChapter(e.target.value)}
-                  placeholder={
-                    effectiveSubject === "MATH" || effectiveSubject === "COMM"
-                      ? SUBJECT_META[effectiveSubject].chapterPlaceholder
-                      : "章節名稱（選填，例如 Chapter 2）"
-                  }
-                />
-                <input
-                  className="input"
-                  value={pageLabel}
-                  onChange={(e) => setPageLabel(e.target.value)}
-                  placeholder="頁碼（例如 p. 12）"
-                  disabled={Boolean(pdfHandle && pdfMode === "range")}
-                />
-              </div>
+              {(() => {
+                const targetRecords =
+                  effectiveSubject === "ENGLISH"
+                    ? notes.filter((n) => n.book_sync_id === selectedBookId)
+                    : effectiveSubject === "MATH"
+                      ? mathLectures.filter((l) => l.course_sync_id === selectedMathCourseId)
+                      : effectiveSubject === "COMM"
+                        ? mathLectures.filter((l) => l.course_sync_id === selectedCommCourseId)
+                        : [];
+                const suggestedMeta = suggestNextPageMeta(targetRecords);
+                const isPdfRange = Boolean(pdfHandle && pdfMode === "range");
+
+                return (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.8fr", gap: 10 }}>
+                      <input
+                        className="input"
+                        value={chapter}
+                        onChange={(e) => {
+                          setChapter(e.target.value);
+                          setChapterDirty(true);
+                        }}
+                        placeholder={
+                          effectiveSubject === "MATH" || effectiveSubject === "COMM"
+                            ? SUBJECT_META[effectiveSubject].chapterPlaceholder
+                            : "章節名稱（選填，例如 Chapter 2）"
+                        }
+                      />
+                      <div className="page-stepper-row">
+                        <button
+                          type="button"
+                          className="page-step-btn"
+                          disabled={isPdfRange}
+                          title="頁碼減 1"
+                          onClick={() => {
+                            setPageLabel((prev) => stepPageLabel(prev || suggestedMeta.nextPageLabel, -1));
+                            setPageLabelDirty(true);
+                          }}
+                        >
+                          -1
+                        </button>
+                        <input
+                          className="input"
+                          value={pageLabel}
+                          onChange={(e) => {
+                            setPageLabel(e.target.value);
+                            setPageLabelDirty(true);
+                          }}
+                          onBlur={() => {
+                            if (pageLabel.trim()) {
+                              setPageLabel(normalizePageLabel(pageLabel));
+                            }
+                          }}
+                          placeholder={`頁碼（如 ${suggestedMeta.nextPageLabel}）`}
+                          disabled={isPdfRange}
+                        />
+                        <button
+                          type="button"
+                          className="page-step-btn"
+                          disabled={isPdfRange}
+                          title="頁碼加 1"
+                          onClick={() => {
+                            setPageLabel((prev) => stepPageLabel(prev || suggestedMeta.nextPageLabel, 1));
+                            setPageLabelDirty(true);
+                          }}
+                        >
+                          +1
+                        </button>
+                      </div>
+                    </div>
+
+                    {!isPdfRange && effectiveSubject !== null && (
+                      <div className="meta-autofill-hint">
+                        <span>
+                          {suggestedMeta.hasHistory
+                            ? `上次進度：${[suggestedMeta.lastChapter, suggestedMeta.lastPageLabel].filter(Boolean).join(" · ") || "未標註"} → 建議下一頁 ${suggestedMeta.nextPageLabel}`
+                            : "尚未輸入頁數時可點右側一鍵套用 p.1，輸入純數字也會自動統一為 p.X 格式"}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ padding: "3px 9px", fontSize: "0.78rem" }}
+                          onClick={() => {
+                            if (suggestedMeta.chapter) {
+                              setChapter(suggestedMeta.chapter);
+                              setChapterDirty(false);
+                            }
+                            setPageLabel(suggestedMeta.nextPageLabel);
+                            setPageLabelDirty(false);
+                          }}
+                        >
+                          套用 {[suggestedMeta.chapter, suggestedMeta.nextPageLabel].filter(Boolean).join(" · ")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {batchProgress ? (
                 <div style={{ display: "grid", gap: 10 }}>

@@ -18,6 +18,7 @@ import {
   submitMathProblemReviewRemote,
   submitTermReviewRemote,
   updateMathCourseRemote,
+  updateMathLectureMetaRemote,
   updateMathProblemRemote,
   updateSubjectTermRemote,
 } from "./lib/mathSyncService";
@@ -33,6 +34,7 @@ import {
   softDeleteVocabRemote,
   submitReviewRemote,
   updateBookRemote,
+  updateNoteMetaRemote,
   updateVocabRemote,
 } from "./lib/syncService";
 import { AuthPage } from "./pages/AuthPage";
@@ -345,6 +347,11 @@ export const App: React.FC = () => {
                 await refreshAll(true);
                 showToast(`已刪除${meta.shortTitle}課程（將同步至手機）`);
               }}
+              onUpdateLectureMeta={async (lectureSyncId, patch) => {
+                await updateMathLectureMetaRemote(lectureSyncId, patch);
+                await refreshAll(true);
+                showToast("已更新講義章節與頁數");
+              }}
               onDeleteLecture={async (lectureSyncId) => {
                 await softDeleteMathLectureRemote(lectureSyncId);
                 await refreshAll(true);
@@ -380,6 +387,11 @@ export const App: React.FC = () => {
               lectures={mathLectures}
               problems={mathProblems}
               terms={subjectTerms}
+              onUpdateLectureMeta={async (lectureSyncId, patch) => {
+                await updateMathLectureMetaRemote(lectureSyncId, patch);
+                await refreshAll(true);
+                showToast("已更新講義章節與頁數");
+              }}
               onDeleteLecture={async (lectureSyncId) => {
                 await softDeleteMathLectureRemote(lectureSyncId);
                 await refreshAll(true);
@@ -533,8 +545,10 @@ export const App: React.FC = () => {
               <UnifiedScanPage
                 userId={userId}
                 books={books}
+                notes={notes}
                 vocab={vocab}
                 mathCourses={mathCourses}
+                mathLectures={mathLectures}
                 onCreateBook={async (title, author, colorHex) => {
                   const created = await createBookRemote({
                     userId,
@@ -731,6 +745,11 @@ export const App: React.FC = () => {
                   await addSingleVocabRemote({ userId, bookSyncId, noteSyncId, vocab: v });
                   await refreshAll(true);
                   showToast(`已將「${v.word}」加入本書字庫！`);
+                }}
+                onUpdateNoteMeta={async (noteSyncId, patch) => {
+                  await updateNoteMetaRemote(noteSyncId, patch);
+                  await refreshAll(true);
+                  showToast("已更新書頁章節與頁數");
                 }}
                 onDeleteNote={async (noteSyncId: string) => {
                   await softDeleteNoteRemote(noteSyncId);
