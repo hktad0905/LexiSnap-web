@@ -7,7 +7,6 @@ import { clearWebMathLookupCache } from "./lib/mathAiClient";
 import {
   addSingleSubjectTermRemote,
   createMathCourseRemote,
-  fetchLatestMathUpdatedAt,
   fetchMathLibrary,
   saveAnalyzedMathLectureRemote,
   saveStandaloneMathProblemRemote,
@@ -26,7 +25,6 @@ import { clearSignedUrlCache, supabase } from "./lib/supabase";
 import {
   addSingleVocabRemote,
   createBookRemote,
-  fetchLatestRemoteUpdatedAt,
   fetchLibrary,
   saveAnalyzedNoteAndVocabRemote,
   softDeleteBookRemote,
@@ -35,6 +33,7 @@ import {
   submitReviewRemote,
   updateBookRemote,
   updateNoteMetaRemote,
+  updateNoteTranslationRemote,
   updateVocabRemote,
 } from "./lib/syncService";
 import { AuthPage } from "./pages/AuthPage";
@@ -99,8 +98,9 @@ export const App: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
-  const lastRemoteUpdatedAtRef = useRef<number>(0);
-  const autoProbeBusyRef = useRef<boolean>(false);
+  const initialLoadedUserIdRef = useRef<string | null>(null);
+  const refreshInFlightRef = useRef<boolean>(false);
+  const queuedRefreshRef = useRef<{ silent: boolean; customToast?: string } | null>(null);
 
   const clearAccountStateAndCaches = useCallback(() => {
     setBooks([]);
@@ -110,7 +110,8 @@ export const App: React.FC = () => {
     setMathLectures([]);
     setMathProblems([]);
     setSubjectTerms([]);
-    lastRemoteUpdatedAtRef.current = 0;
+    initialLoadedUserIdRef.current = null;
+    queuedRefreshRef.current = null;
     clearSignedUrlCache();
     clearWebLookupCache();
     clearWebMathLookupCache();
@@ -127,9 +128,18 @@ export const App: React.FC = () => {
     async (silent = false, targetUserId?: string, customToast?: string) => {
       const uid = targetUserId ?? activeUserIdRef.current;
       if (!uid) return;
+      if (refreshInFlightRef.current) {
+        queuedRefreshRef.current = {
+          silent: (queuedRefreshRef.current?.silent ?? true) && silent,
+          customToast: customToast ?? queuedRefreshRef.current?.customToast,
+        };
+        return;
+      }
+
+      refreshInFlightRef.current = true;
       setRefreshing(true);
       try {
-        const [bookRes, mathRes, probeTs, mathProbeTs] = await Promise.all([
+        const [bookRes, mathRes] = await Promise.all([
           fetchLibrary(uid).then(
             (data) => ({ ok: true as const, data }),
             (err) => ({ ok: false as const, err })
@@ -138,8 +148,6 @@ export const App: React.FC = () => {
             (data) => ({ ok: true as const, data }),
             (err) => ({ ok: false as const, err })
           ),
-          fetchLatestRemoteUpdatedAt(uid),
-          fetchLatestMathUpdatedAt(uid),
         ]);
         // 防止在非同步查詢期間切換帳號或登出導致舊帳號資料覆蓋畫面
         if (activeUserIdRef.current !== uid) return;
@@ -148,38 +156,18 @@ export const App: React.FC = () => {
           throw bookRes.err;
         }
 
-        let snapshotMax = 0;
         if (bookRes.ok) {
           setBooks(bookRes.data.books);
           setNotes(bookRes.data.notes);
           setVocab(bookRes.data.vocab);
-          snapshotMax = Math.max(
-            snapshotMax,
-            ...bookRes.data.books.map((b) => b.updated_at),
-            ...bookRes.data.notes.map((n) => n.updated_at),
-            ...bookRes.data.vocab.map((v) => v.updated_at)
-          );
         }
         if (mathRes.ok) {
           setMathCourses(mathRes.data.courses);
           setMathLectures(mathRes.data.lectures);
           setMathProblems(mathRes.data.problems);
           setSubjectTerms(mathRes.data.terms);
-          snapshotMax = Math.max(
-            snapshotMax,
-            ...mathRes.data.courses.map((c) => c.updated_at),
-            ...mathRes.data.lectures.map((l) => l.updated_at),
-            ...mathRes.data.problems.map((p) => p.updated_at),
-            ...mathRes.data.terms.map((t) => t.updated_at)
-          );
         }
 
-        lastRemoteUpdatedAtRef.current = Math.max(
-          lastRemoteUpdatedAtRef.current,
-          probeTs,
-          mathProbeTs,
-          snapshotMax
-        );
         if (!mathRes.ok && !silent) {
           showToast(
             mathRes.err instanceof Error
@@ -202,8 +190,14 @@ export const App: React.FC = () => {
           showToast(err instanceof Error ? err.message : "同步雲端資料失敗");
         }
       } finally {
+        refreshInFlightRef.current = false;
         if (activeUserIdRef.current === uid) {
           setRefreshing(false);
+          const queued = queuedRefreshRef.current;
+          queuedRefreshRef.current = null;
+          if (queued) {
+            void refreshAll(queued.silent, uid, queued.customToast);
+          }
         }
       }
     },
@@ -218,67 +212,32 @@ export const App: React.FC = () => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+      setSession((prev) => {
+        // 僅在登入身分或存取權杖改變時更新狀態，避免無謂重繪
+        if (
+          prev?.user.id === nextSession?.user.id &&
+          prev?.access_token === nextSession?.access_token
+        ) {
+          return prev;
+        }
+        return nextSession;
+      });
     });
     return () => subscription.unsubscribe();
   }, []);
 
+  // 開啟網頁或切換登入帳號時僅自動同步一次；後續僅於有新增／修改資料或點擊手動同步按鈕時更新
+  const sessionUserId = session?.user.id ?? null;
   useEffect(() => {
-    const nextUserId = session?.user.id ?? null;
-    if (activeUserIdRef.current !== nextUserId) {
+    if (activeUserIdRef.current !== sessionUserId) {
       clearAccountStateAndCaches();
-      activeUserIdRef.current = nextUserId;
+      activeUserIdRef.current = sessionUserId;
     }
-    if (nextUserId) {
-      void refreshAll(true, nextUserId);
+    if (sessionUserId && initialLoadedUserIdRef.current !== sessionUserId) {
+      initialLoadedUserIdRef.current = sessionUserId;
+      void refreshAll(true, sessionUserId);
     }
-  }, [session, refreshAll, clearAccountStateAndCaches]);
-
-  // 網頁開啟期間自動偵測手機端新上傳／修改／刪除的資料（涵蓋英文書、數學、通訊講義與縮寫術語 9 表）
-  useEffect(() => {
-    const uid = session?.user.id;
-    if (!uid) return;
-
-    const checkForUpdates = async () => {
-      if (document.visibilityState !== "visible") return;
-      if (autoProbeBusyRef.current || activeUserIdRef.current !== uid) return;
-      autoProbeBusyRef.current = true;
-      try {
-        const [latestBookTs, latestMathTs] = await Promise.all([
-          fetchLatestRemoteUpdatedAt(uid),
-          fetchLatestMathUpdatedAt(uid),
-        ]);
-        const latest = Math.max(latestBookTs, latestMathTs);
-        if (
-          activeUserIdRef.current === uid &&
-          latest > 0 &&
-          latest > lastRemoteUpdatedAtRef.current
-        ) {
-          await refreshAll(true, uid, "偵測到新資料，已自動完成同步！");
-        }
-      } finally {
-        autoProbeBusyRef.current = false;
-      }
-    };
-
-    const timerId = window.setInterval(() => {
-      void checkForUpdates();
-    }, 10_000);
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") {
-        void checkForUpdates();
-      }
-    };
-
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-    return () => {
-      window.clearInterval(timerId);
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [session?.user.id, refreshAll]);
+  }, [sessionUserId, refreshAll, clearAccountStateAndCaches]);
 
   const courseSubjectMap = useMemo(
     () =>
@@ -747,9 +706,36 @@ export const App: React.FC = () => {
                   showToast(`已將「${v.word}」加入本書字庫！`);
                 }}
                 onUpdateNoteMeta={async (noteSyncId, patch) => {
-                  await updateNoteMetaRemote(noteSyncId, patch);
+                  const updatedAt = await updateNoteMetaRemote(noteSyncId, patch);
+                  setNotes((prev) =>
+                    prev.map((n) =>
+                      n.sync_id === noteSyncId
+                        ? {
+                            ...n,
+                            chapter: patch.chapter.trim(),
+                            page_label: patch.pageLabel.trim(),
+                            updated_at: updatedAt,
+                          }
+                        : n
+                    )
+                  );
                   await refreshAll(true);
                   showToast("已更新書頁章節與頁數");
+                }}
+                onUpdateNoteTranslation={async (noteSyncId, translatedTextZh) => {
+                  const updatedAt = await updateNoteTranslationRemote(noteSyncId, translatedTextZh);
+                  setNotes((prev) =>
+                    prev.map((n) =>
+                      n.sync_id === noteSyncId
+                        ? {
+                            ...n,
+                            translated_text_zh: translatedTextZh.trim(),
+                            updated_at: updatedAt,
+                          }
+                        : n
+                    )
+                  );
+                  showToast("已補齊並同步逐段中文翻譯！");
                 }}
                 onDeleteNote={async (noteSyncId: string) => {
                   await softDeleteNoteRemote(noteSyncId);

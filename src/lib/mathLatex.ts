@@ -71,12 +71,89 @@ function findUnescapedDelimiter(source: string, delimiter: string, fromIndex: nu
 }
 
 /**
+ * 清理公式定界符外部（一般中英文段落）誤輸出的 LaTeX 純文字樣式指令：
+ * 例如 `\text{Modulation Index}`、`\text{調變指數}`、`\textbf{modulation index}`、
+ * `\textit{...}`、`\emph{...}`、`\mathrm{...}`、`\underline{...}`，支援巢狀大括號。
+ */
+const PROSE_WRAPPER_CMD_REGEX =
+  /\\(?:text(?:bf|rm|it|sf|tt|normal|up)?|mathbf|mathit|mathrm|mathsf|mathtt|emph|underline|operatorname)\s*\{/g;
+
+export function unwrapProseLatexCommands(text: string): string {
+  if (!text || !text.includes("\\")) return text;
+  let current = text;
+  // 最多展開 4 層巢狀（如 \textbf{\text{...}}）
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    let out = "";
+    let i = 0;
+    while (i < current.length) {
+      PROSE_WRAPPER_CMD_REGEX.lastIndex = i;
+      const match = PROSE_WRAPPER_CMD_REGEX.exec(current);
+      if (!match || match.index !== i) {
+        out += current[i];
+        i++;
+        continue;
+      }
+      // match 結尾正是 '{'，往後尋找對應的配對 '}'
+      let depth = 1;
+      let j = i + match[0].length;
+      while (j < current.length && depth > 0) {
+        if (current[j] === "\\" && j + 1 < current.length) {
+          j += 2;
+          continue;
+        }
+        if (current[j] === "{") depth++;
+        else if (current[j] === "}") depth--;
+        j++;
+      }
+      if (depth === 0) {
+        out += current.slice(i + match[0].length, j - 1);
+        i = j;
+        changed = true;
+      } else {
+        out += current[i];
+        i++;
+      }
+    }
+    current = out;
+    if (!changed) break;
+  }
+  return current;
+}
+
+/**
+ * 判斷區塊公式 $$...$$ 內部是否其實只是「純文字章節標題」（例如 `5-3: \text{Modulation Index and Sidebands}`），
+ * 避免標題被錯誤渲染成獨立公式框。
+ */
+function tryUnwrapTextOnlyDisplayMath(inner: string): string | null {
+  const trimmed = inner.trim();
+  if (!trimmed) return null;
+  // 含真實數學運算子或公式指令時保留為區塊公式
+  if (
+    /\\(?:frac|int|sum|prod|lim|sqrt|begin|end|left|right|partial|nabla|infty|sin|cos|tan|log|ln|exp|cdot|times|div|pm|mp|le|ge|neq|approx|equiv|to|rightarrow|Rightarrow|alpha|beta|gamma|delta|omega|theta|pi|sigma|mu|lambda|Delta|Omega|Sigma|Phi|Psi)\b/.test(
+      trimmed
+    )
+  ) {
+    return null;
+  }
+  if (/[=<>^_]/.test(trimmed)) return null;
+  if (!/\\(?:text(?:bf|rm|it|sf|tt)?|textbf|textrm|textit|mathrm)\s*\{/.test(trimmed)) {
+    return null;
+  }
+  const unwrapped = unwrapProseLatexCommands(trimmed)
+    .replace(/\\[,;:! ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return unwrapped || null;
+}
+
+/**
  * 將公式外部（一般中英文段落）偶發出現的 LaTeX 換行指令（如 `\\`、`\\[4pt]`、`\\*`、`\newline`）
- * 轉為真正的換行符號 `\n`，讓推導步驟逐行清晰呈現，同時不動公式內部的 `\\`。
+ * 與裸露文字樣式指令（如 `\text{...}`、`\textbf{...}`）清理還原，同時不動公式內部的 LaTeX。
  */
 function normalizeProseLineBreaks(text: string): string {
   if (!text) return text;
-  let cleaned = text
+  let cleaned = unwrapProseLatexCommands(text)
     // 常見段落內 LaTeX 換行指令：\\、\\*、\\[6pt]、\newline、\linebreak
     .replace(/\\\\\*?(?:\s*\[[^\]]*\])?/g, "\n")
     .replace(/\\(?:newline|linebreak)\b/g, "\n");
@@ -131,8 +208,13 @@ export function parseMathSegments(raw: string | null | undefined): MathTextSegme
       if (closeIdx !== -1) {
         const inner = source.slice(cursor + 2, closeIdx).trim();
         if (inner) {
-          flushPlain();
-          segments.push({ type: "block-math", content: inner });
+          const plainHeading = tryUnwrapTextOnlyDisplayMath(inner);
+          if (plainHeading !== null) {
+            plainBuffer += plainHeading;
+          } else {
+            flushPlain();
+            segments.push({ type: "block-math", content: inner });
+          }
           cursor = closeIdx + 2;
           continue;
         }
@@ -227,16 +309,32 @@ export function extractPureFormula(raw: string | null | undefined): {
   return { isPureFormula: false, latex: sanitized };
 }
 
+const KATEX_HTML_CACHE = new Map<string, string>();
+const MAX_KATEX_CACHE_SIZE = 400;
+
 /**
- * 使用 KaTeX 將單段 LaTeX 轉為安全 HTML 字串，失敗時不拋錯（throwOnError: false）。
+ * 使用 KaTeX 將單段 LaTeX 轉為安全 HTML 字串，附帶記憶體快取避免頁面互動重繪時重複編譯公式。
  */
 export function renderMathToHtml(latex: string, displayMode: boolean): string {
   const sanitized = sanitizeMathLatex(latex).trim();
   if (!sanitized) return "";
-  return katex.renderToString(sanitized, {
+  const cacheKey = `${displayMode ? "B" : "I"}|${sanitized}`;
+  const cached = KATEX_HTML_CACHE.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const html = katex.renderToString(sanitized, {
     displayMode,
     throwOnError: false,
     strict: "ignore",
     trust: false,
   });
+  if (KATEX_HTML_CACHE.size >= MAX_KATEX_CACHE_SIZE) {
+    const firstKey = KATEX_HTML_CACHE.keys().next().value;
+    if (firstKey !== undefined) {
+      KATEX_HTML_CACHE.delete(firstKey);
+    }
+  }
+  KATEX_HTML_CACHE.set(cacheKey, html);
+  return html;
 }

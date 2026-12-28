@@ -36,6 +36,7 @@ import {
   type ScanDispatchSelection,
   type ScanTargetCategory,
 } from "../lib/aiClient";
+import { pairBilingualParagraphs } from "../lib/bilingualParagraphs";
 import { compressBookImageFile, type CompressedBookImage } from "../lib/imageCompressor";
 import { analyzeMathLectureViaProxy } from "../lib/mathAiClient";
 import {
@@ -177,6 +178,7 @@ interface UnifiedScanPageProps {
     pageLabel: string;
     thumbnailBlob: Blob | null;
     extractedText: string;
+    translatedTextZh?: string;
     summaryZh: string;
     keyTakeaways: string[];
     phrases: PageAnalysisResult["grammarAndPhrases"];
@@ -852,6 +854,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         pageLabel: normalizePageLabel(pageLabel),
         thumbnailBlob: compressed?.thumbnailBlob ?? null,
         extractedText: englishAnalysis.extractedText,
+        translatedTextZh: englishAnalysis.translatedTextZh ?? "",
         summaryZh: englishSummaryDraft,
         keyTakeaways: englishAnalysis.keyTakeaways,
         phrases: englishAnalysis.grammarAndPhrases,
@@ -935,6 +938,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
           pageLabel: `p.${item.pageNumber}`,
           thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
           extractedText: pageAnalysis.extractedText,
+          translatedTextZh: pageAnalysis.translatedTextZh ?? "",
           summaryZh: pageAnalysis.pageSummaryZh,
           keyTakeaways: pageAnalysis.keyTakeaways,
           phrases: pageAnalysis.grammarAndPhrases,
@@ -1486,10 +1490,50 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                   </div>
                 </div>
                 {activeEnglishBatchItem.analysis.extractedText && (
-                  <div className="card">
-                    <div style={{ fontWeight: 700, marginBottom: 8 }}>英文原文</div>
-                    <div className="english-passage">
-                      {activeEnglishBatchItem.analysis.extractedText}
+                  <div className="card lecture-unified-reader">
+                    <div className="lecture-reader-header">
+                      <div style={{ fontWeight: 700 }}>第 {activeEnglishBatchItem.pageNumber} 頁對照閱讀</div>
+                      <div className="badge-row">
+                        {(
+                          [
+                            { id: "bilingual", label: "中英對照" },
+                            { id: "zh", label: "純中文" },
+                            { id: "en", label: "純英文" },
+                          ] as const
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`chip ${readingMode === m.id ? "active" : ""}`}
+                            onClick={() => setReadingMode(m.id)}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="lecture-reader-body">
+                      {pairBilingualParagraphs(
+                        activeEnglishBatchItem.analysis.extractedText,
+                        activeEnglishBatchItem.analysis.translatedTextZh
+                      ).map((para, idx) => {
+                        const showEn = (readingMode === "bilingual" || readingMode === "en") && Boolean(para.english);
+                        const showZh = (readingMode === "bilingual" || readingMode === "zh") && Boolean(para.chinese);
+                        if (!showEn && !showZh) return null;
+                        return (
+                          <div key={idx} className="lecture-flow-item">
+                            {showEn && <div className="lecture-bilingual-en">{para.english}</div>}
+                            {showZh && (
+                              <div
+                                className="lecture-bilingual-zh"
+                                style={readingMode === "zh" ? { marginTop: 0 } : undefined}
+                              >
+                                {para.chinese}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1531,7 +1575,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                 className={`chip ${englishReviewTab === "text" ? "active" : ""}`}
                 onClick={() => setEnglishReviewTab("text")}
               >
-                原文點字
+                中英對照／原文點字
               </button>
             </div>
 
@@ -1744,16 +1788,65 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
           )}
 
           {englishReviewTab === "text" && (
-            <div className="card">
-              <p style={{ marginTop: 0, fontSize: "0.86rem", color: "var(--text-muted)" }}>
-                點擊下方原文中的任何英文單字即可即時語境查義並補加入待匯入清單！
-              </p>
-              <ClickableText
-                text={englishAnalysis.extractedText}
-                highlightedWords={highlightedWords}
-                activeWord={lookupState?.queriedWord}
-                onWordClick={handleWordClickInReview}
-              />
+            <div className="card lecture-unified-reader">
+              <div className="lecture-reader-header">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: "1rem" }}>書頁對照閱讀</div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                    點擊英文段落任一單字即可即時語境查義並補加入待匯入清單
+                  </div>
+                </div>
+                <div className="badge-row">
+                  {(
+                    [
+                      { id: "bilingual", label: "中英對照" },
+                      { id: "zh", label: "純中文" },
+                      { id: "en", label: "純英文" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`chip ${readingMode === m.id ? "active" : ""}`}
+                      onClick={() => setReadingMode(m.id)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="lecture-reader-body">
+                {pairBilingualParagraphs(
+                  englishAnalysis.extractedText,
+                  englishAnalysis.translatedTextZh
+                ).map((para, idx) => {
+                  const showEn = (readingMode === "bilingual" || readingMode === "en") && Boolean(para.english);
+                  const showZh = (readingMode === "bilingual" || readingMode === "zh") && Boolean(para.chinese);
+                  if (!showEn && !showZh) return null;
+                  return (
+                    <div key={idx} className="lecture-flow-item">
+                      {showEn && (
+                        <div className="lecture-bilingual-en">
+                          <ClickableText
+                            text={para.english}
+                            highlightedWords={highlightedWords}
+                            activeWord={lookupState?.queriedWord}
+                            onWordClick={handleWordClickInReview}
+                          />
+                        </div>
+                      )}
+                      {showZh && (
+                        <div
+                          className="lecture-bilingual-zh"
+                          style={readingMode === "zh" ? { marginTop: 0 } : undefined}
+                        >
+                          {para.chinese}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

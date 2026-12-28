@@ -175,16 +175,34 @@ export async function softDeleteNoteRemote(noteSyncId: string): Promise<void> {
 export async function updateNoteMetaRemote(
   noteSyncId: string,
   patch: { chapter: string; pageLabel: string }
-): Promise<void> {
+): Promise<number> {
+  const now = Date.now();
   const { error } = await supabase
     .from("reading_notes")
     .update({
       chapter: patch.chapter.trim(),
       page_label: normalizePageLabel(patch.pageLabel),
-      updated_at: Date.now(),
+      updated_at: now,
     })
     .eq("sync_id", noteSyncId);
   if (error) throw new Error(`更新筆記章節與頁數失敗：${error.message}`);
+  return now;
+}
+
+export async function updateNoteTranslationRemote(
+  noteSyncId: string,
+  translatedTextZh: string
+): Promise<number> {
+  const now = Date.now();
+  const { error } = await supabase
+    .from("reading_notes")
+    .update({
+      translated_text_zh: translatedTextZh.trim(),
+      updated_at: now,
+    })
+    .eq("sync_id", noteSyncId);
+  if (error) throw new Error(`儲存中文翻譯失敗：${error.message}`);
+  return now;
 }
 
 export async function saveAnalyzedNoteAndVocabRemote(params: {
@@ -194,6 +212,7 @@ export async function saveAnalyzedNoteAndVocabRemote(params: {
   pageLabel: string;
   thumbnailBlob: Blob | null;
   extractedText: string;
+  translatedTextZh?: string;
   summaryZh: string;
   keyTakeaways: string[];
   phrases: PhraseNote[];
@@ -216,6 +235,7 @@ export async function saveAnalyzedNoteAndVocabRemote(params: {
     page_label: normalizePageLabel(params.pageLabel),
     remote_image_path: remoteImagePath,
     extracted_text: params.extractedText.trim(),
+    translated_text_zh: (params.translatedTextZh ?? "").trim(),
     summary_zh: params.summaryZh.trim(),
     key_points_json: JSON.stringify(params.keyTakeaways),
     phrases_json: JSON.stringify(params.phrases),

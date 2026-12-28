@@ -71,6 +71,7 @@ export interface SuggestedVocab {
 
 export interface PageAnalysisResult {
   extractedText: string;
+  translatedTextZh?: string;
   pageSummaryZh: string;
   keyTakeaways: string[];
   grammarAndPhrases: PhraseNote[];
@@ -96,6 +97,7 @@ export interface ReadingNoteRow {
   page_label: string;
   remote_image_path: string;
   extracted_text: string;
+  translated_text_zh?: string;
   summary_zh: string;
   key_points_json: string;
   phrases_json: string;

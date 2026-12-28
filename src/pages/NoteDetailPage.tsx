@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Edit3,
   Maximize2,
+  Sparkles,
   Trash2,
   Volume2,
   X,
@@ -13,7 +14,12 @@ import {
 import { ClickableText } from "../components/ClickableText";
 import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { WordLookupDrawer, type WebLookupState } from "../components/WordLookupDrawer";
-import { getCachedWebLookup, lookupWordViaProxy } from "../lib/aiClient";
+import {
+  getCachedWebLookup,
+  lookupWordViaProxy,
+  translateEnglishPassageViaProxy,
+} from "../lib/aiClient";
+import { pairBilingualParagraphs } from "../lib/bilingualParagraphs";
 import { compareChapterAndPage, normalizePageLabel } from "../lib/pageLabel";
 import { getPageImageSignedUrl } from "../lib/supabase";
 import { decodeKeyPoints, decodePhrases } from "../lib/syncService";
@@ -35,8 +41,11 @@ interface NoteDetailPageProps {
     noteSyncId: string,
     patch: { chapter: string; pageLabel: string }
   ) => Promise<void>;
+  onUpdateNoteTranslation?: (noteSyncId: string, translatedTextZh: string) => Promise<void>;
   onDeleteNote: (noteSyncId: string) => Promise<void>;
 }
+
+type ReadingViewMode = "bilingual" | "zh" | "en";
 
 export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   books,
@@ -44,6 +53,7 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   vocab,
   onAddVocab,
   onUpdateNoteMeta,
+  onUpdateNoteTranslation,
   onDeleteNote,
 }) => {
   const { bookId, noteId } = useParams();
@@ -51,6 +61,9 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [zoomImage, setZoomImage] = useState(false);
   const [showEditMeta, setShowEditMeta] = useState(false);
+  const [viewMode, setViewMode] = useState<ReadingViewMode>("bilingual");
+  const [isBackfillingTranslation, setIsBackfillingTranslation] = useState(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
   const [lookupState, setLookupState] = useState<WebLookupState | null>(null);
   const lookupSeqRef = useRef(0);
 
@@ -91,6 +104,7 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     let active = true;
     setImageUrl(null);
     setLookupState(null);
+    setTranslationError(null);
     if (note?.remote_image_path) {
       getPageImageSignedUrl(note.remote_image_path).then((url) => {
         if (active) setImageUrl(url);
@@ -105,6 +119,7 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     if (!target || !book) return;
     setZoomImage(false);
     setLookupState(null);
+    setTranslationError(null);
     navigate(`/books/${book.sync_id}/notes/${target.sync_id}`, { replace: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -134,6 +149,11 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prevNote?.sync_id, nextNote?.sync_id, showEditMeta, zoomImage, book?.sync_id]);
 
+  const bilingualParagraphs = useMemo(
+    () => pairBilingualParagraphs(note?.extracted_text, note?.translated_text_zh),
+    [note?.extracted_text, note?.translated_text_zh]
+  );
+
   if (!note || !book) {
     return (
       <div className="card" style={{ textAlign: "center", padding: 40 }}>
@@ -153,6 +173,24 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   const headerTitle = [note.chapter, normalizedPage].filter(Boolean).join(" ・ ") || "書頁重點筆記";
   const keyPoints = decodeKeyPoints(note.key_points_json);
   const phrases = decodePhrases(note.phrases_json);
+  const hasTranslation = Boolean((note.translated_text_zh ?? "").trim());
+  const hasEnglishText = Boolean((note.extracted_text ?? "").trim());
+
+  const handleBackfillTranslation = async () => {
+    if (!hasEnglishText || isBackfillingTranslation) return;
+    setIsBackfillingTranslation(true);
+    setTranslationError(null);
+    try {
+      const translated = await translateEnglishPassageViaProxy(note.extracted_text);
+      if (onUpdateNoteTranslation) {
+        await onUpdateNoteTranslation(note.sync_id, translated);
+      }
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : "補齊中文翻譯失敗，請稍後再試。");
+    } finally {
+      setIsBackfillingTranslation(false);
+    }
+  };
 
   const handleWordClick = async (word: string, contextSentence: string) => {
     const cleaned = word.trim();
@@ -276,11 +314,7 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {sortedBookNotes.length > 1 && (
-        <div style={{ marginTop: 22 }}>{renderNoteNavStrip(false)}</div>
-      )}
-
-      {onUpdateNoteMeta && (
+          {onUpdateNoteMeta && (
             <button
               type="button"
               className="btn btn-outline"
@@ -333,9 +367,130 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
         <div style={{ marginBottom: 16 }}>{renderNoteNavStrip(false)}</div>
       )}
 
-      <div className="note-workspace">
-        {/* 左欄：重點摘要 ＋ 核心條列 ＋ 片語 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* 主閱讀工作區：左主欄為英文書頁三模式對照閱讀，右輔欄為摘要／核心收穫／精選片語 */}
+      <div className="lecture-reading-layout">
+        <div className="card lecture-unified-reader">
+          <div className="lecture-reader-header">
+            <div>
+              <div style={{ fontWeight: 700, fontSize: "1.02rem" }}>書頁對照閱讀</div>
+              <div style={{ fontSize: "0.82rem", color: "var(--text-muted)" }}>
+                點擊英文段落任一單字立即語境查義並補收錄；琥珀底線為本書已收錄單字（秒開 0 Token）
+              </div>
+            </div>
+            <div className="badge-row" style={{ alignItems: "center" }}>
+              {(
+                [
+                  { id: "bilingual", label: "中英對照" },
+                  { id: "zh", label: "純中文" },
+                  { id: "en", label: "純英文" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`chip ${viewMode === m.id ? "active" : ""}`}
+                  onClick={() => setViewMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+              {hasEnglishText && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="朗讀本頁英文原文"
+                  onClick={() => speakEnglish(note.extracted_text)}
+                >
+                  <Volume2 size={17} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="lecture-reader-body">
+            {!hasTranslation && (viewMode === "bilingual" || viewMode === "zh") && hasEnglishText && (
+              <div
+                className="card-soft"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  marginBottom: 14,
+                }}
+              >
+                <div style={{ fontSize: "0.88rem", color: "var(--text-muted)" }}>
+                  此頁為舊版掃描筆記，尚未包含逐段中文翻譯；可一鍵補齊並同步至手機與網頁端。
+                </div>
+                {onUpdateNoteTranslation && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={isBackfillingTranslation}
+                    onClick={() => void handleBackfillTranslation()}
+                    style={{ padding: "7px 14px", fontSize: "0.86rem" }}
+                  >
+                    <Sparkles size={15} />
+                    {isBackfillingTranslation ? "正在補齊中文翻譯..." : "補齊逐段中文翻譯"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {translationError && (
+              <div className="auth-feedback is-error" style={{ marginBottom: 14 }}>
+                {translationError}
+              </div>
+            )}
+
+            {bilingualParagraphs.length === 0 ? (
+              <div style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
+                （本頁無擷取到英文原文）
+              </div>
+            ) : viewMode === "zh" && !hasTranslation ? (
+              <div className="lecture-flow-item">
+                <div style={{ fontSize: "0.84rem", color: "var(--text-muted)", marginBottom: 8 }}>
+                  目前暫先顯示本頁中文重點摘要，點擊上方「補齊逐段中文翻譯」即可檢視完整逐段譯文：
+                </div>
+                <div className="lecture-bilingual-zh" style={{ marginTop: 0 }}>
+                  {note.summary_zh || "（尚無中文摘要）"}
+                </div>
+              </div>
+            ) : (
+              bilingualParagraphs.map((para, idx) => {
+                const showEn = (viewMode === "bilingual" || viewMode === "en") && Boolean(para.english);
+                const showZh = (viewMode === "bilingual" || viewMode === "zh") && Boolean(para.chinese);
+                if (!showEn && !showZh) return null;
+                return (
+                  <div key={idx} className="lecture-flow-item">
+                    {showEn && (
+                      <div className="lecture-bilingual-en">
+                        <ClickableText
+                          text={para.english}
+                          highlightedWords={highlightedWords}
+                          activeWord={lookupState?.queriedWord}
+                          onWordClick={handleWordClick}
+                        />
+                      </div>
+                    )}
+                    {showZh && (
+                      <div
+                        className="lecture-bilingual-zh"
+                        style={viewMode === "zh" ? { marginTop: 0 } : undefined}
+                      >
+                        {para.chinese}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* 右輔欄：重點摘要 ＋ 核心收穫條列 ＋ 精選片語與句型 */}
+        <div className="lecture-side-stack">
           <div className="card-soft">
             <div style={{ fontWeight: 700, marginBottom: 6 }}>本頁重點摘要</div>
             <p style={{ margin: 0 }}>{note.summary_zh}</p>
@@ -344,7 +499,15 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
           {keyPoints.length > 0 && (
             <div className="card">
               <div style={{ fontWeight: 700, marginBottom: 10 }}>核心收穫條列</div>
-              <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
+              <ol
+                style={{
+                  margin: 0,
+                  paddingLeft: 20,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
                 {keyPoints.map((pt, i) => (
                   <li key={i}>{pt}</li>
                 ))}
@@ -365,7 +528,13 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
                       padding: "10px 12px",
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
                       <strong style={{ color: "var(--primary)" }}>{p.phrase}</strong>
                       <button
                         type="button"
@@ -378,7 +547,13 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
                     </div>
                     <div style={{ fontWeight: 600, fontSize: "0.92rem" }}>{p.meaningZh}</div>
                     {p.explanationZh && (
-                      <div style={{ fontSize: "0.86rem", color: "var(--text-muted)", marginTop: 2 }}>
+                      <div
+                        style={{
+                          fontSize: "0.86rem",
+                          color: "var(--text-muted)",
+                          marginTop: 2,
+                        }}
+                      >
                         {p.explanationZh}
                       </div>
                     )}
@@ -387,22 +562,6 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
               </div>
             </div>
           )}
-        </div>
-
-        {/* 右欄：可互動英文原文（點擊任一單字即查） */}
-        <div className="card">
-          <div style={{ fontWeight: 700, marginBottom: 6 }}>
-            英文原文（點擊任意單字即時語境查義並補收錄）
-          </div>
-          <p style={{ margin: "0 0 14px", fontSize: "0.84rem", color: "var(--text-muted)" }}>
-            琥珀底線為本書已收錄單字；點擊已收錄或查過的單字皆為本機秒開不耗 AI 額度。
-          </p>
-          <ClickableText
-            text={note.extracted_text || "（本頁無擷取到英文原文）"}
-            highlightedWords={highlightedWords}
-            activeWord={lookupState?.queriedWord}
-            onWordClick={handleWordClick}
-          />
         </div>
       </div>
 

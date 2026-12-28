@@ -108,4 +108,20 @@ describe("mathLatex", () => {
       content: "\\begin{aligned} a &= 1 \\\\ b &= 2 \\end{aligned}",
     });
   });
+
+  it("自動展開公式外裸露的 \\text{} 與 \\textbf{}，並將純文字標題的 $$...$$ 還原為一般文字", () => {
+    const raw =
+      "$$5-3: \\text{Modulation Index and Sidebands}$$\n\\text{Modulation Index}\nThe ratio is known as the \\textbf{modulation index} ($m_f$).";
+    const segments = parseMathSegments(raw);
+
+    expect(segments).toEqual([
+      {
+        type: "text",
+        content:
+          "5-3: Modulation Index and Sidebands\nModulation Index\nThe ratio is known as the modulation index (",
+      },
+      { type: "inline-math", content: "m_f" },
+      { type: "text", content: ")." },
+    ]);
+  });
 });

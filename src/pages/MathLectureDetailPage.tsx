@@ -440,12 +440,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {/* 4. 頁面底部上一頁／下一頁快速翻頁列 */}
-      {sortedCourseLectures.length > 1 && (
-        <div style={{ marginTop: 22 }}>{renderPageNavigationStrip(false)}</div>
-      )}
-
-      {onUpdateLectureMeta && (
+          {onUpdateLectureMeta && (
             <button
               type="button"
               className="btn btn-outline"

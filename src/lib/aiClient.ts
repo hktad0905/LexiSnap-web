@@ -117,7 +117,36 @@ export async function analyzeBookPageViaProxy(params: {
     throw new Error("AI 未回傳有效結果，請確認圖片文字清晰後重試。");
   }
   primeLookupCache(result.suggestedVocabulary ?? []);
-  return result;
+  return {
+    ...result,
+    translatedTextZh: typeof result.translatedTextZh === "string" ? result.translatedTextZh.trim() : "",
+  };
+}
+
+export async function translateEnglishPassageViaProxy(extractedText: string): Promise<string> {
+  const cleaned = extractedText.trim();
+  if (!cleaned) {
+    throw new Error("本頁缺少英文原文，無法補齊翻譯。");
+  }
+  const { data, error } = await supabase.functions.invoke("ai-proxy", {
+    body: {
+      action: "translate_english_passage",
+      extractedText: cleaned,
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message || "雲端 AI 翻譯暫時失敗，請稍後再試。");
+  }
+  if (data?.error) {
+    throw new Error(String(data.error));
+  }
+  const translated =
+    typeof data?.data?.translatedTextZh === "string" ? data.data.translatedTextZh.trim() : "";
+  if (!translated) {
+    throw new Error("AI 未回傳有效的中文翻譯內容，請稍後再試。");
+  }
+  return translated;
 }
 
 export async function lookupWordViaProxy(
