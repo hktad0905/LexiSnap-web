@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { BookmarkCheck, BookmarkPlus, Volume2, X } from "lucide-react";
+import { CustomTranslationEditor } from "./CustomTranslationEditor";
 import { MathText } from "./MathText";
 import { speakEnglish } from "../lib/tts";
 import type { MathAcademicTerm, SubjectType } from "../types/mathModels";
 
 export interface MathTermLookupState {
   queriedTerm: string;
+  contextSentence?: string;
   isLoading: boolean;
   result?: MathAcademicTerm;
   error?: string;
@@ -19,6 +21,10 @@ interface MathTermDrawerProps {
   canSaveTerm?: boolean;
   isAlreadySaved?: boolean;
   onSaveTerm?: (term: MathAcademicTerm) => Promise<void>;
+  onApplyCustomMeaning?: (
+    updatedTerm: MathAcademicTerm,
+    previousTermZh: string
+  ) => Promise<void> | void;
 }
 
 export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
@@ -28,6 +34,7 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
   canSaveTerm = false,
   isAlreadySaved = false,
   onSaveTerm,
+  onApplyCustomMeaning,
 }) => {
   const [saving, setSaving] = useState(false);
 
@@ -158,6 +165,20 @@ export const MathTermDrawer: React.FC<MathTermDrawerProps> = ({
           </div>
         ) : state.result ? (
           <div className="lookup-scroll">
+            {onApplyCustomMeaning && (
+              <CustomTranslationEditor
+                englishTerm={acronym ? `${acronym} (${displayEn})` : displayEn}
+                currentMeaningZh={state.result.termZh}
+                contextSentence={state.contextSentence}
+                subjectCategory={subjectType}
+                onApply={(finalTermZh) =>
+                  onApplyCustomMeaning(
+                    { ...state.result!, termZh: finalTermZh },
+                    state.result!.termZh
+                  )
+                }
+              />
+            )}
             {explanationZh && (
               <div style={{ fontSize: "0.95rem", lineHeight: 1.7 }}>
                 <MathText text={explanationZh} />

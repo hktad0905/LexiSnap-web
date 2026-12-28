@@ -161,6 +161,32 @@ export function primeMathTermCache(
   }
 }
 
+export function updateMathTermLookupCache(
+  term: MathAcademicTerm,
+  contextSentence = "",
+  subjectType: SubjectType = "MATH"
+): void {
+  const normalized = normalizeTermItem(term);
+  if (normalized.termEn) {
+    mathTermLookupCache.set(buildTermOnlyKey(normalized.termEn, subjectType), normalized);
+    if (contextSentence.trim()) {
+      mathTermLookupCache.set(
+        buildMathTermCacheKey(normalized.termEn, contextSentence, subjectType),
+        normalized
+      );
+    }
+  }
+  if (normalized.acronym) {
+    mathTermLookupCache.set(buildTermOnlyKey(normalized.acronym, subjectType), normalized);
+    if (contextSentence.trim()) {
+      mathTermLookupCache.set(
+        buildMathTermCacheKey(normalized.acronym, contextSentence, subjectType),
+        normalized
+      );
+    }
+  }
+}
+
 export async function analyzeMathLectureViaProxy(params: {
   imageBase64Jpeg: string;
   courseTitleHint?: string;

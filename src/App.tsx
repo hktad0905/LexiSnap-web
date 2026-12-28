@@ -7,7 +7,10 @@ import { clearWebMathLookupCache } from "./lib/mathAiClient";
 import {
   addSingleSubjectTermRemote,
   createMathCourseRemote,
+  decodeMathSegments,
+  decodeMathTerms,
   fetchMathLibrary,
+  normalizeSubjectTermKey,
   saveAnalyzedMathLectureRemote,
   saveStandaloneMathProblemRemote,
   softDeleteMathCourseRemote,
@@ -17,6 +20,7 @@ import {
   submitMathProblemReviewRemote,
   submitTermReviewRemote,
   updateMathCourseRemote,
+  updateMathLectureContentRemote,
   updateMathLectureMetaRemote,
   updateMathProblemRemote,
   updateSubjectTermRemote,
@@ -371,6 +375,124 @@ export const App: React.FC = () => {
                     : "此縮寫術語已在課程卡庫中"
                 );
               }}
+              onApplyCustomTermMeaning={async ({
+                courseSyncId,
+                lectureSyncId,
+                updatedTerm,
+                previousTermZh,
+              }) => {
+                const targetLecture = mathLectures.find((l) => l.sync_id === lectureSyncId);
+                const newTermZh = updatedTerm.termZh.trim();
+                const oldTermZh = previousTermZh.trim();
+                const shouldReplaceInText =
+                  oldTermZh.length >= 2 && newTermZh.length > 0 && oldTermZh !== newTermZh;
+                let replacedPassage = false;
+
+                if (targetLecture) {
+                  const existingTerms = decodeMathTerms(targetLecture.terms_json);
+                  const targetKey = normalizeSubjectTermKey(
+                    updatedTerm.termEn || updatedTerm.acronym || "",
+                    updatedTerm.acronym || ""
+                  );
+                  let matchedInTerms = false;
+                  const nextTerms = existingTerms.map((t) => {
+                    const key = normalizeSubjectTermKey(t.termEn || t.acronym || "", t.acronym || "");
+                    if (
+                      key === targetKey ||
+                      (updatedTerm.termEn &&
+                        t.termEn.trim().toLowerCase() === updatedTerm.termEn.trim().toLowerCase()) ||
+                      (updatedTerm.acronym &&
+                        t.acronym &&
+                        t.acronym.trim().toLowerCase() === updatedTerm.acronym.trim().toLowerCase())
+                    ) {
+                      matchedInTerms = true;
+                      return { ...t, termZh: newTermZh };
+                    }
+                    return t;
+                  });
+                  if (!matchedInTerms) {
+                    nextTerms.push({ ...updatedTerm, termZh: newTermZh });
+                  }
+
+                  const existingSegments = decodeMathSegments(targetLecture.segments_json);
+                  const nextSegments = shouldReplaceInText
+                    ? existingSegments.map((seg) => {
+                        const nextZh = seg.chineseZhLatex.includes(oldTermZh)
+                          ? seg.chineseZhLatex.split(oldTermZh).join(newTermZh)
+                          : seg.chineseZhLatex;
+                        const nextTitleZh = seg.titleZh.includes(oldTermZh)
+                          ? seg.titleZh.split(oldTermZh).join(newTermZh)
+                          : seg.titleZh;
+                        if (nextZh !== seg.chineseZhLatex || nextTitleZh !== seg.titleZh) {
+                          replacedPassage = true;
+                        }
+                        return { ...seg, chineseZhLatex: nextZh, titleZh: nextTitleZh };
+                      })
+                    : existingSegments;
+
+                  const nextTitle =
+                    shouldReplaceInText && targetLecture.title_zh.includes(oldTermZh)
+                      ? ((replacedPassage = true), targetLecture.title_zh.split(oldTermZh).join(newTermZh))
+                      : targetLecture.title_zh;
+                  const nextSummary =
+                    shouldReplaceInText && targetLecture.summary_zh.includes(oldTermZh)
+                      ? ((replacedPassage = true),
+                        targetLecture.summary_zh.split(oldTermZh).join(newTermZh))
+                      : targetLecture.summary_zh;
+
+                  const nextTermsJson = JSON.stringify(nextTerms);
+                  const nextSegmentsJson = JSON.stringify(nextSegments);
+                  const updatedAt = await updateMathLectureContentRemote(lectureSyncId, {
+                    terms_json: nextTermsJson,
+                    segments_json: nextSegmentsJson,
+                    title_zh: nextTitle,
+                    summary_zh: nextSummary,
+                  });
+
+                  setMathLectures((prev) =>
+                    prev.map((l) =>
+                      l.sync_id === lectureSyncId
+                        ? {
+                            ...l,
+                            terms_json: nextTermsJson,
+                            segments_json: nextSegmentsJson,
+                            title_zh: nextTitle,
+                            summary_zh: nextSummary,
+                            updated_at: updatedAt,
+                          }
+                        : l
+                    )
+                  );
+                }
+
+                // 若課程術語卡庫已有此詞，同步更新其繁中釋義
+                const matchingCard = subjectTerms.find(
+                  (t) =>
+                    t.course_sync_id === courseSyncId &&
+                    ((updatedTerm.termEn &&
+                      t.term_en.trim().toLowerCase() === updatedTerm.termEn.trim().toLowerCase()) ||
+                      (updatedTerm.acronym &&
+                        t.acronym &&
+                        t.acronym.trim().toLowerCase() === updatedTerm.acronym.trim().toLowerCase()))
+                );
+                if (matchingCard) {
+                  await updateSubjectTermRemote(matchingCard.sync_id, { term_zh: newTermZh });
+                  setSubjectTerms((prev) =>
+                    prev.map((t) =>
+                      t.sync_id === matchingCard.sync_id
+                        ? { ...t, term_zh: newTermZh, updated_at: Date.now() }
+                        : t
+                    )
+                  );
+                }
+
+                const label = updatedTerm.acronym || updatedTerm.termEn;
+                showToast(
+                  replacedPassage
+                    ? `已將「${label}」更改為「${newTermZh}」，並同步更新本頁譯文！`
+                    : `已將「${label}」更改為「${newTermZh}」並同步至雲端！`
+                );
+              }}
             />
           }
         />
@@ -704,6 +826,71 @@ export const App: React.FC = () => {
                   await addSingleVocabRemote({ userId, bookSyncId, noteSyncId, vocab: v });
                   await refreshAll(true);
                   showToast(`已將「${v.word}」加入本書字庫！`);
+                }}
+                onApplyCustomWordMeaning={async (
+                  bookSyncId: string,
+                  noteSyncId: string,
+                  updatedVocab: SuggestedVocab,
+                  previousMeaningZh: string
+                ) => {
+                  const newMeaning = updatedVocab.meaningZh.trim();
+                  const oldMeaning = previousMeaningZh.trim();
+                  const existing = vocab.find(
+                    (v) =>
+                      v.book_sync_id === bookSyncId &&
+                      (v.word.toLowerCase() === updatedVocab.word.trim().toLowerCase() ||
+                        (updatedVocab.surfaceForm &&
+                          v.surface_form.toLowerCase() ===
+                            updatedVocab.surfaceForm.trim().toLowerCase()))
+                  );
+                  if (existing) {
+                    await updateVocabRemote(existing.sync_id, { meaning_zh: newMeaning });
+                    setVocab((prev) =>
+                      prev.map((v) =>
+                        v.sync_id === existing.sync_id
+                          ? { ...v, meaning_zh: newMeaning, updated_at: Date.now() }
+                          : v
+                      )
+                    );
+                  } else {
+                    const inserted = await addSingleVocabRemote({
+                      userId,
+                      bookSyncId,
+                      noteSyncId,
+                      vocab: { ...updatedVocab, meaningZh: newMeaning },
+                    });
+                    setVocab((prev) => [inserted, ...prev]);
+                  }
+
+                  let replacedNote = false;
+                  const targetNote = notes.find((n) => n.sync_id === noteSyncId);
+                  if (
+                    targetNote &&
+                    targetNote.translated_text_zh &&
+                    oldMeaning.length >= 2 &&
+                    newMeaning &&
+                    oldMeaning !== newMeaning &&
+                    targetNote.translated_text_zh.includes(oldMeaning)
+                  ) {
+                    const nextTranslated = targetNote.translated_text_zh
+                      .split(oldMeaning)
+                      .join(newMeaning);
+                    const updatedAt = await updateNoteTranslationRemote(noteSyncId, nextTranslated);
+                    setNotes((prev) =>
+                      prev.map((n) =>
+                        n.sync_id === noteSyncId
+                          ? { ...n, translated_text_zh: nextTranslated, updated_at: updatedAt }
+                          : n
+                      )
+                    );
+                    replacedNote = true;
+                  }
+
+                  showToast(
+                    replacedNote
+                      ? `已將「${updatedVocab.word}」更改為「${newMeaning}」，並同步更新字庫與本頁譯文！`
+                      : `已將「${updatedVocab.word}」更改為「${newMeaning}」並同步儲存！`
+                  );
                 }}
                 onUpdateNoteMeta={async (noteSyncId, patch) => {
                   const updatedAt = await updateNoteMetaRemote(noteSyncId, patch);

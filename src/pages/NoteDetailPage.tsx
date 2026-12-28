@@ -18,6 +18,7 @@ import {
   getCachedWebLookup,
   lookupWordViaProxy,
   translateEnglishPassageViaProxy,
+  updateWebLookupCache,
 } from "../lib/aiClient";
 import { pairBilingualParagraphs } from "../lib/bilingualParagraphs";
 import { compareChapterAndPage, normalizePageLabel } from "../lib/pageLabel";
@@ -37,6 +38,12 @@ interface NoteDetailPageProps {
   notes: ReadingNoteRow[];
   vocab: VocabEntryRow[];
   onAddVocab: (bookSyncId: string, noteSyncId: string, v: SuggestedVocab) => Promise<void>;
+  onApplyCustomWordMeaning?: (
+    bookSyncId: string,
+    noteSyncId: string,
+    updatedVocab: SuggestedVocab,
+    previousMeaningZh: string
+  ) => Promise<void>;
   onUpdateNoteMeta?: (
     noteSyncId: string,
     patch: { chapter: string; pageLabel: string }
@@ -52,6 +59,7 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
   notes,
   vocab,
   onAddVocab,
+  onApplyCustomWordMeaning,
   onUpdateNoteMeta,
   onUpdateNoteTranslation,
   onDeleteNote,
@@ -572,6 +580,28 @@ export const NoteDetailPage: React.FC<NoteDetailPageProps> = ({
           await onAddVocab(book.sync_id, note.sync_id, v);
           setLookupState(null);
         }}
+        onApplyCustomMeaning={
+          onApplyCustomWordMeaning
+            ? async (updatedVocab, previousMeaningZh) => {
+                await onApplyCustomWordMeaning(
+                  book.sync_id,
+                  note.sync_id,
+                  updatedVocab,
+                  previousMeaningZh
+                );
+                updateWebLookupCache(updatedVocab, updatedVocab.contextSentence);
+                setLookupState((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        result: updatedVocab,
+                        isAlreadySaved: true,
+                      }
+                    : null
+                );
+              }
+            : undefined
+        }
         onClose={() => {
           lookupSeqRef.current++;
           setLookupState(null);

@@ -15,7 +15,11 @@ import { CommDiagramCard } from "../components/CommDiagramCard";
 import { EditPageMetaModal } from "../components/EditPageMetaModal";
 import { MathTermDrawer, type MathTermLookupState } from "../components/MathTermDrawer";
 import { MathText } from "../components/MathText";
-import { getCachedMathTermLookup, lookupMathTermViaProxy } from "../lib/mathAiClient";
+import {
+  getCachedMathTermLookup,
+  lookupMathTermViaProxy,
+  updateMathTermLookupCache,
+} from "../lib/mathAiClient";
 import {
   decodeCommDiagrams,
   decodeMathFormulas,
@@ -56,6 +60,13 @@ interface MathLectureDetailPageProps {
     lectureSyncId: string,
     term: MathAcademicTerm
   ) => Promise<void>;
+  onApplyCustomTermMeaning?: (params: {
+    courseSyncId: string;
+    lectureSyncId: string;
+    subjectType: SubjectType;
+    updatedTerm: MathAcademicTerm;
+    previousTermZh: string;
+  }) => Promise<void>;
 }
 
 const REDUNDANT_SEGMENT_TITLES = new Set([
@@ -164,6 +175,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
   onUpdateLectureMeta,
   onDeleteLecture,
   onSaveTerm,
+  onApplyCustomTermMeaning,
 }) => {
   const { courseId, lectureId } = useParams();
   const navigate = useNavigate();
@@ -328,6 +340,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     if (localHit) {
       setTermLookup({
         queriedTerm: cleaned,
+        contextSentence,
         isLoading: false,
         result: localHit,
         sourceLabel: "page",
@@ -340,6 +353,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     if (cached) {
       setTermLookup({
         queriedTerm: cleaned,
+        contextSentence,
         isLoading: false,
         result: cached,
         sourceLabel: "cache",
@@ -348,7 +362,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
     }
 
     // 3. 呼叫雲端 ai-proxy lookup_math_term（傳遞 subjectType）
-    setTermLookup({ queriedTerm: cleaned, isLoading: true });
+    setTermLookup({ queriedTerm: cleaned, contextSentence, isLoading: true });
     try {
       const { result, fromCache } = await lookupMathTermViaProxy(
         cleaned,
@@ -358,6 +372,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
       if (lookupSeqRef.current !== reqId) return;
       setTermLookup({
         queriedTerm: cleaned,
+        contextSentence,
         isLoading: false,
         result,
         sourceLabel: fromCache ? "cache" : "ai",
@@ -366,6 +381,7 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
       if (lookupSeqRef.current !== reqId) return;
       setTermLookup({
         queriedTerm: cleaned,
+        contextSentence,
         isLoading: false,
         error: err instanceof Error ? err.message : "專有名詞查詢失敗，請稍後再試。",
       });
@@ -769,6 +785,33 @@ export const MathLectureDetailPage: React.FC<MathLectureDetailPageProps> = ({
         onSaveTerm={
           onSaveTerm
             ? (term) => onSaveTerm(course.sync_id, lecture.sync_id, term)
+            : undefined
+        }
+        onApplyCustomMeaning={
+          onApplyCustomTermMeaning
+            ? async (updatedTerm, previousTermZh) => {
+                await onApplyCustomTermMeaning({
+                  courseSyncId: course.sync_id,
+                  lectureSyncId: lecture.sync_id,
+                  subjectType,
+                  updatedTerm,
+                  previousTermZh,
+                });
+                updateMathTermLookupCache(
+                  updatedTerm,
+                  termLookup?.contextSentence ?? "",
+                  subjectType
+                );
+                setTermLookup((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        result: updatedTerm,
+                        sourceLabel: "page",
+                      }
+                    : null
+                );
+              }
             : undefined
         }
         onClose={() => {

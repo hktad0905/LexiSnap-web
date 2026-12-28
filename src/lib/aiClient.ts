@@ -9,6 +9,17 @@ import type {
 export type ScanTargetCategory = "ENGLISH" | "MATH" | "COMM";
 export type ScanDispatchSelection = "AUTO" | ScanTargetCategory;
 export type ClassificationConfidence = "HIGH" | "MEDIUM" | "LOW";
+export type CustomTranslationVerdict =
+  | "APPROVED"
+  | "NEEDS_REFINEMENT"
+  | "NOT_RECOMMENDED";
+
+export interface CustomTranslationReviewResult {
+  verdict: CustomTranslationVerdict;
+  reasonZh: string;
+  suggestedMeaningZh: string;
+  nuanceTipZh: string;
+}
 
 export interface PageClassificationResult {
   category: ScanTargetCategory;
@@ -81,6 +92,16 @@ export function getCachedWebLookup(word: string, sentence: string): SuggestedVoc
   return wordLookupCache.get(buildCacheKey(word, sentence)) ?? null;
 }
 
+export function updateWebLookupCache(vocab: SuggestedVocab, contextSentence = ""): void {
+  const ctx = contextSentence || vocab.contextSentence;
+  if (vocab.word) {
+    wordLookupCache.set(buildCacheKey(vocab.word, ctx), vocab);
+  }
+  if (vocab.surfaceForm) {
+    wordLookupCache.set(buildCacheKey(vocab.surfaceForm, ctx), vocab);
+  }
+}
+
 export function primeLookupCache(items: SuggestedVocab[]): void {
   for (const v of items) {
     if (v.word && v.contextSentence) {
@@ -147,6 +168,64 @@ export async function translateEnglishPassageViaProxy(extractedText: string): Pr
     throw new Error("AI 未回傳有效的中文翻譯內容，請稍後再試。");
   }
   return translated;
+}
+
+export async function verifyCustomTranslationViaProxy(params: {
+  englishTerm: string;
+  currentMeaningZh?: string;
+  proposedMeaningZh: string;
+  contextSentence?: string;
+  subjectCategory: ScanTargetCategory;
+}): Promise<CustomTranslationReviewResult> {
+  const englishTerm = params.englishTerm.trim();
+  const proposedMeaningZh = params.proposedMeaningZh.trim();
+  if (!englishTerm) {
+    throw new Error("缺少要檢核的英文詞彙。");
+  }
+  if (!proposedMeaningZh) {
+    throw new Error("請先輸入您想更改的中文意思。");
+  }
+
+  const { data, error } = await supabase.functions.invoke("ai-proxy", {
+    body: {
+      action: "verify_custom_translation",
+      englishTerm,
+      currentMeaningZh: (params.currentMeaningZh ?? "").trim(),
+      proposedMeaningZh,
+      contextSentence: (params.contextSentence ?? "").trim(),
+      subjectCategory: params.subjectCategory,
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message || "AI 譯名審核暫時失敗，請稍後重試。");
+  }
+  if (data?.error) {
+    throw new Error(String(data.error));
+  }
+  const raw = data?.data as Partial<CustomTranslationReviewResult> | undefined;
+  if (!raw) {
+    throw new Error("AI 未回傳有效的譯名審核結果，請稍後重試。");
+  }
+  const verdict: CustomTranslationVerdict =
+    raw.verdict === "APPROVED" ||
+    raw.verdict === "NEEDS_REFINEMENT" ||
+    raw.verdict === "NOT_RECOMMENDED"
+      ? raw.verdict
+      : "NEEDS_REFINEMENT";
+
+  return {
+    verdict,
+    reasonZh:
+      typeof raw.reasonZh === "string" && raw.reasonZh.trim()
+        ? raw.reasonZh.trim()
+        : "已完成語境評估，請參考下方建議。",
+    suggestedMeaningZh:
+      typeof raw.suggestedMeaningZh === "string" && raw.suggestedMeaningZh.trim()
+        ? raw.suggestedMeaningZh.trim()
+        : proposedMeaningZh,
+    nuanceTipZh: typeof raw.nuanceTipZh === "string" ? raw.nuanceTipZh.trim() : "",
+  };
 }
 
 export async function lookupWordViaProxy(

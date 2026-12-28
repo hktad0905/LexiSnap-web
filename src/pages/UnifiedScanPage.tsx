@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ClipboardPaste,
   FileText,
+  Images,
   Plus,
   Radio,
   RefreshCw,
@@ -19,6 +20,7 @@ import {
   Trash2,
   Upload,
   Volume2,
+  X,
 } from "lucide-react";
 import { BookFormModal } from "../components/BookFormModal";
 import { ClickableText } from "../components/ClickableText";
@@ -31,6 +33,7 @@ import {
   classifyPageViaProxy,
   getCachedWebLookup,
   lookupWordViaProxy,
+  updateWebLookupCache,
   type ClassificationConfidence,
   type PageClassificationResult,
   type ScanDispatchSelection,
@@ -94,6 +97,7 @@ interface SelectableAcademicTerm {
 
 interface BatchEnglishPageItem {
   pageNumber: number;
+  pageLabel?: string;
   compressed: CompressedBookImage | null;
   analysis?: PageAnalysisResult;
   error?: string;
@@ -102,16 +106,34 @@ interface BatchEnglishPageItem {
 
 interface BatchMathPageItem {
   pageNumber: number;
+  pageLabel?: string;
   compressed: CompressedBookImage | null;
   analysis?: MathLectureAnalysisResult;
   error?: string;
   isRetrying?: boolean;
 }
 
+interface QueuedScreenshotItem {
+  id: string;
+  compressed: CompressedBookImage;
+}
+
 type EnglishReviewTab = "summary" | "vocab" | "text";
 type MathReviewTab = "segments" | "diagrams" | "formulas" | "problems";
 
 const MAX_PDF_BATCH_PAGES = 20;
+const MAX_SCREENSHOT_BATCH = 20;
+
+function resolveQueuedPageLabel(baseLabel: string, index: number): string {
+  const trimmed = baseLabel.trim();
+  if (!trimmed) return `截圖 ${index + 1}`;
+  const normalized = normalizePageLabel(trimmed);
+  if (index === 0) return normalized;
+  if (/\d/.test(normalized)) {
+    return stepPageLabel(normalized, index);
+  }
+  return `${normalized}-${index + 1}`;
+}
 
 const REDUNDANT_SEGMENT_TITLES = new Set([
   "標題",
@@ -272,9 +294,13 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   const [pageLabelDirty, setPageLabelDirty] = useState(false);
   const [difficulty, setDifficulty] = useState<TargetDifficulty>("B1_PLUS");
 
-  // 檔案與 PDF 狀態（返回預覽改派科目時全程保留）
+  // 檔案、多截圖佇列與 PDF 狀態（返回預覽改派科目時全程保留）
   const [isDragging, setIsDragging] = useState(false);
-  const [compressed, setCompressed] = useState<CompressedBookImage | null>(null);
+  const [screenshotQueue, setScreenshotQueue] = useState<QueuedScreenshotItem[]>([]);
+  const [activeQueueIndex, setActiveQueueIndex] = useState(0);
+  const [pdfPreviewCompressed, setPdfPreviewCompressed] = useState<CompressedBookImage | null>(null);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const pasteNoticeTimerRef = useRef<number | null>(null);
   const [pdfHandle, setPdfHandle] = useState<LoadedPdfHandle | null>(null);
   const [pdfPageNumber, setPdfPageNumber] = useState(1);
   const [pdfPageInput, setPdfPageInput] = useState("1");
@@ -282,6 +308,11 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   const [pdfRangeStartInput, setPdfRangeStartInput] = useState("1");
   const [pdfRangeEndInput, setPdfRangeEndInput] = useState("1");
   const [isRenderingPdf, setIsRenderingPdf] = useState(false);
+
+  const compressed: CompressedBookImage | null = pdfHandle
+    ? pdfPreviewCompressed
+    : (screenshotQueue[activeQueueIndex]?.compressed ?? screenshotQueue[0]?.compressed ?? null);
+  const isMultiScreenshot = !pdfHandle && screenshotQueue.length > 1;
 
   // AI 自動分類狀態
   const [isClassifying, setIsClassifying] = useState(false);
@@ -295,6 +326,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     current: number;
     total: number;
     pageNumber: number;
+    sourceLabel: string;
     engine: ScanTargetCategory;
   } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -424,6 +456,25 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     setErrorMsg(null);
   };
 
+  const showPasteNotice = (msg: string) => {
+    setPasteNotice(msg);
+    if (pasteNoticeTimerRef.current !== null) {
+      window.clearTimeout(pasteNoticeTimerRef.current);
+    }
+    pasteNoticeTimerRef.current = window.setTimeout(() => {
+      setPasteNotice(null);
+      pasteNoticeTimerRef.current = null;
+    }, 3600);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pasteNoticeTimerRef.current !== null) {
+        window.clearTimeout(pasteNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
   const renderPdfPage = async (handle: LoadedPdfHandle, targetPage: number) => {
     const safePage = Math.min(Math.max(1, Math.round(targetPage)), handle.pageCount);
     setIsRenderingPdf(true);
@@ -434,7 +485,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     setPdfPageInput(String(safePage));
     try {
       const processed = await handle.renderPage(safePage);
-      setCompressed(processed);
+      setPdfPreviewCompressed(processed);
       setPageLabel(`p.${safePage}`);
       setPageLabelDirty(false);
     } catch (err) {
@@ -444,21 +495,25 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     }
   };
 
-  const handleSelectedFile = async (blob: Blob) => {
-    clearReviewState();
-    setAiClassification(null);
-    setClassifyError(null);
+  const handleSelectedFiles = async (blobs: Blob[], appendToQueue = true) => {
+    if (blobs.length === 0) return;
 
-    if (isPdfFile(blob)) {
+    const pdfBlob = blobs.find((b) => isPdfFile(b));
+    if (pdfBlob) {
+      clearReviewState();
+      setAiClassification(null);
+      setClassifyError(null);
+      setScreenshotQueue([]);
+      setActiveQueueIndex(0);
       setIsRenderingPdf(true);
       try {
         if (pdfHandle) {
           await pdfHandle.destroy();
         }
         const pdfFile =
-          blob instanceof File
-            ? blob
-            : new File([blob], "document.pdf", { type: "application/pdf" });
+          pdfBlob instanceof File
+            ? pdfBlob
+            : new File([pdfBlob], "document.pdf", { type: "application/pdf" });
         const loaded = await loadPdfDocument(pdfFile);
         setPdfHandle(loaded);
         setPdfMode("single");
@@ -467,7 +522,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         await renderPdfPage(loaded, 1);
       } catch (err) {
         setPdfHandle(null);
-        setCompressed(null);
+        setPdfPreviewCompressed(null);
         setIsRenderingPdf(false);
         setErrorMsg(
           err instanceof Error
@@ -478,17 +533,100 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
       return;
     }
 
+    const imageBlobs = blobs.filter((b) => !isPdfFile(b));
+    if (imageBlobs.length === 0) return;
+
+    clearReviewState();
+    setErrorMsg(null);
+
     if (pdfHandle) {
       void pdfHandle.destroy();
       setPdfHandle(null);
+      setPdfPreviewCompressed(null);
       setPdfMode("single");
     }
+
+    const baseList = appendToQueue && !pdfHandle ? screenshotQueue : [];
+    const remainingSlots = MAX_SCREENSHOT_BATCH - baseList.length;
+    if (remainingSlots <= 0) {
+      setErrorMsg(`單次最多累積 ${MAX_SCREENSHOT_BATCH} 張截圖，請先開始批次翻譯或移除部分截圖。`);
+      return;
+    }
+
+    const acceptedBlobs = imageBlobs.slice(0, remainingSlots);
+    const truncated = imageBlobs.length > remainingSlots;
+
     try {
-      const processed = await compressBookImageFile(blob, null);
-      setCompressed(processed);
+      const processedItems: QueuedScreenshotItem[] = [];
+      for (const blob of acceptedBlobs) {
+        const processed = await compressBookImageFile(blob, null);
+        processedItems.push({ id: crypto.randomUUID(), compressed: processed });
+      }
+      if (baseList.length === 0) {
+        setAiClassification(null);
+        setClassifyError(null);
+      }
+      const nextQueue = [...baseList, ...processedItems];
+      setScreenshotQueue(nextQueue);
+      setActiveQueueIndex(nextQueue.length - 1);
+
+      if (truncated) {
+        setErrorMsg(
+          `單次最多累積 ${MAX_SCREENSHOT_BATCH} 張截圖，已收錄前 ${acceptedBlobs.length} 張。`
+        );
+      } else if (nextQueue.length === 1) {
+        showPasteNotice("已載入第 1 張截圖 — 繼續按 Ctrl + V 可連續追加多張一起批次判斷！");
+      } else {
+        showPasteNotice(
+          `已加入第 ${nextQueue.length} 張截圖（共 ${nextQueue.length} / ${MAX_SCREENSHOT_BATCH} 張），可繼續按 Ctrl + V 追加！`
+        );
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "無法處理圖片檔案");
     }
+  };
+
+  const removeScreenshotAt = (idx: number) => {
+    setScreenshotQueue((prev) => {
+      if (idx < 0 || idx >= prev.length) return prev;
+      const next = prev.filter((_, i) => i !== idx);
+      if (idx === 0) {
+        setAiClassification(null);
+        setClassifyError(null);
+      }
+      setActiveQueueIndex((cur) => {
+        if (next.length === 0) return 0;
+        if (cur >= next.length) return next.length - 1;
+        if (cur > idx) return cur - 1;
+        return cur;
+      });
+      return next;
+    });
+  };
+
+  const moveScreenshot = (fromIdx: number, delta: -1 | 1) => {
+    const toIdx = fromIdx + delta;
+    setScreenshotQueue((prev) => {
+      if (toIdx < 0 || toIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      if (fromIdx === 0 || toIdx === 0) {
+        setAiClassification(null);
+        setClassifyError(null);
+      }
+      setActiveQueueIndex(toIdx);
+      return copy;
+    });
+  };
+
+  const clearScreenshotQueue = () => {
+    clearReviewState();
+    setScreenshotQueue([]);
+    setActiveQueueIndex(0);
+    setAiClassification(null);
+    setClassifyError(null);
+    setPasteNotice(null);
   };
 
   const isInReview =
@@ -497,27 +635,37 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     (englishBatchResults.length > 0 && !batchProgress) ||
     (mathBatchResults.length > 0 && !batchProgress);
 
-  // 步驟 1 與步驟 2 皆支援 Ctrl+V 直接貼上截圖
+  // 步驟 1 與步驟 2 皆支援多次按 Ctrl+V 連續追加多張截圖
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (isInReview || isAnalyzing) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (
+        targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.isContentEditable)
+      ) {
+        return;
+      }
       const items = e.clipboardData?.items;
       if (!items) return;
+      const pastedImages: Blob[] = [];
       for (const item of items) {
         if (item.type.startsWith("image/")) {
           const blob = item.getAsFile();
-          if (blob) {
-            e.preventDefault();
-            void handleSelectedFile(blob);
-            return;
-          }
+          if (blob) pastedImages.push(blob);
         }
+      }
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        void handleSelectedFiles(pastedImages, true);
       }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pdfHandle, isInReview, isAnalyzing]);
+  }, [pdfHandle, screenshotQueue, isInReview, isAnalyzing]);
 
   const parsedRangeStart = Number.parseInt(pdfRangeStartInput, 10);
   const parsedRangeEnd = Number.parseInt(pdfRangeEndInput, 10);
@@ -537,14 +685,17 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
 
   const getClassificationTargetBase64 = async (): Promise<string> => {
     if (pdfHandle && pdfMode === "range" && isRangeValid) {
-      if (compressed && pdfPageNumber === parsedRangeStart) {
-        return compressed.aiBase64Jpeg;
+      if (pdfPreviewCompressed && pdfPageNumber === parsedRangeStart) {
+        return pdfPreviewCompressed.aiBase64Jpeg;
       }
       const rendered = await pdfHandle.renderPage(parsedRangeStart);
-      setCompressed(rendered);
+      setPdfPreviewCompressed(rendered);
       setPdfPageNumber(parsedRangeStart);
       setPdfPageInput(String(parsedRangeStart));
       return rendered.aiBase64Jpeg;
+    }
+    if (!pdfHandle && screenshotQueue.length > 0) {
+      return screenshotQueue[0].compressed.aiBase64Jpeg;
     }
     if (!compressed) {
       throw new Error("尚未載入待分析的圖片或 PDF 頁面。");
@@ -675,7 +826,10 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   };
 
   const handleStartBatchAnalyze = async () => {
-    if (!pdfHandle || !isRangeValid || isAnalyzing || isClassifying) return;
+    const isScreenshotBatchMode = !pdfHandle && screenshotQueue.length > 1;
+    const isPdfRangeMode = Boolean(pdfHandle && pdfMode === "range" && isRangeValid);
+    if ((!isScreenshotBatchMode && !isPdfRangeMode) || isAnalyzing || isClassifying) return;
+
     batchAbortRef.current = false;
     setIsAnalyzing(true);
     setErrorMsg(null);
@@ -690,6 +844,94 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         return;
       }
       setReviewEngine(targetCategory);
+
+      if (isScreenshotBatchMode) {
+        const total = screenshotQueue.length;
+        if (targetCategory === "ENGLISH") {
+          const bookTitle = books.find((b) => b.sync_id === selectedBookId)?.title;
+          const collected: BatchEnglishPageItem[] = [];
+          for (let i = 0; i < total; i++) {
+            if (batchAbortRef.current) break;
+            const item = screenshotQueue[i];
+            const itemNum = i + 1;
+            const itemLabel = resolveQueuedPageLabel(pageLabel, i);
+            setBatchProgress({
+              current: itemNum,
+              total,
+              pageNumber: itemNum,
+              sourceLabel: `截圖 #${itemNum}（${itemLabel}）`,
+              engine: "ENGLISH",
+            });
+            try {
+              const result = await analyzeBookPageViaProxy({
+                imageBase64Jpeg: item.compressed.aiBase64Jpeg,
+                targetDifficulty: difficulty,
+                bookTitleHint: bookTitle,
+              });
+              collected.push({
+                pageNumber: itemNum,
+                pageLabel: itemLabel,
+                compressed: item.compressed,
+                analysis: result,
+              });
+            } catch (err) {
+              collected.push({
+                pageNumber: itemNum,
+                pageLabel: itemLabel,
+                compressed: item.compressed,
+                error: err instanceof Error ? err.message : `第 ${itemNum} 張截圖解析失敗`,
+              });
+            }
+            setEnglishBatchResults([...collected]);
+            if (i === 0) setActiveEnglishBatchPage(itemNum);
+          }
+        } else {
+          const subjectType: SubjectType = targetCategory;
+          const courseList = getSubjectCourses(subjectType);
+          const courseId = getActiveCourseId(subjectType);
+          const courseTitle = courseList.find((c) => c.sync_id === courseId)?.title;
+          const collected: BatchMathPageItem[] = [];
+
+          for (let i = 0; i < total; i++) {
+            if (batchAbortRef.current) break;
+            const item = screenshotQueue[i];
+            const itemNum = i + 1;
+            const itemLabel = resolveQueuedPageLabel(pageLabel, i);
+            setBatchProgress({
+              current: itemNum,
+              total,
+              pageNumber: itemNum,
+              sourceLabel: `截圖 #${itemNum}（${itemLabel}）`,
+              engine: targetCategory,
+            });
+            try {
+              const result = await analyzeMathLectureViaProxy({
+                imageBase64Jpeg: item.compressed.aiBase64Jpeg,
+                courseTitleHint: courseTitle,
+                subjectType,
+              });
+              collected.push({
+                pageNumber: itemNum,
+                pageLabel: itemLabel,
+                compressed: item.compressed,
+                analysis: result,
+              });
+            } catch (err) {
+              collected.push({
+                pageNumber: itemNum,
+                pageLabel: itemLabel,
+                compressed: item.compressed,
+                error: err instanceof Error ? err.message : `第 ${itemNum} 張截圖解析失敗`,
+              });
+            }
+            setMathBatchResults([...collected]);
+            if (i === 0) setActiveMathBatchPage(itemNum);
+          }
+        }
+        return;
+      }
+
+      if (!pdfHandle) return;
       const total = parsedRangeEnd - parsedRangeStart + 1;
 
       if (targetCategory === "ENGLISH") {
@@ -698,7 +940,13 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         for (let i = 0; i < total; i++) {
           if (batchAbortRef.current) break;
           const pageNum = parsedRangeStart + i;
-          setBatchProgress({ current: i + 1, total, pageNumber: pageNum, engine: "ENGLISH" });
+          setBatchProgress({
+            current: i + 1,
+            total,
+            pageNumber: pageNum,
+            sourceLabel: `PDF 第 ${pageNum} 頁`,
+            engine: "ENGLISH",
+          });
           let rendered: CompressedBookImage | null = null;
           try {
             rendered = await pdfHandle.renderPage(pageNum);
@@ -708,10 +956,16 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
               targetDifficulty: difficulty,
               bookTitleHint: bookTitle,
             });
-            collected.push({ pageNumber: pageNum, compressed: rendered, analysis: result });
+            collected.push({
+              pageNumber: pageNum,
+              pageLabel: `p.${pageNum}`,
+              compressed: rendered,
+              analysis: result,
+            });
           } catch (err) {
             collected.push({
               pageNumber: pageNum,
+              pageLabel: `p.${pageNum}`,
               compressed: rendered,
               error: err instanceof Error ? err.message : `第 ${pageNum} 頁解析失敗`,
             });
@@ -733,6 +987,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
             current: i + 1,
             total,
             pageNumber: pageNum,
+            sourceLabel: `PDF 第 ${pageNum} 頁`,
             engine: targetCategory,
           });
           let rendered: CompressedBookImage | null = null;
@@ -744,10 +999,16 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
               courseTitleHint: courseTitle,
               subjectType,
             });
-            collected.push({ pageNumber: pageNum, compressed: rendered, analysis: result });
+            collected.push({
+              pageNumber: pageNum,
+              pageLabel: `p.${pageNum}`,
+              compressed: rendered,
+              analysis: result,
+            });
           } catch (err) {
             collected.push({
               pageNumber: pageNum,
+              pageLabel: `p.${pageNum}`,
               compressed: rendered,
               error: err instanceof Error ? err.message : `第 ${pageNum} 頁解析失敗`,
             });
@@ -872,7 +1133,8 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   };
 
   const handleRetryEnglishBatchPage = async (pageNum: number) => {
-    if (!pdfHandle) return;
+    const existingItem = englishBatchResults.find((item) => item.pageNumber === pageNum);
+    if (!pdfHandle && !existingItem?.compressed) return;
     const bookTitle = books.find((b) => b.sync_id === selectedBookId)?.title;
     setEnglishBatchResults((prev) =>
       prev.map((item) =>
@@ -880,7 +1142,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
       )
     );
     try {
-      const rendered = await pdfHandle.renderPage(pageNum);
+      const rendered = existingItem?.compressed ?? (await pdfHandle!.renderPage(pageNum));
       const result = await analyzeBookPageViaProxy({
         imageBase64Jpeg: rendered.aiBase64Jpeg,
         targetDifficulty: difficulty,
@@ -889,7 +1151,13 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
       setEnglishBatchResults((prev) =>
         prev.map((item) =>
           item.pageNumber === pageNum
-            ? { pageNumber: pageNum, compressed: rendered, analysis: result, isRetrying: false }
+            ? {
+                ...item,
+                pageNumber: pageNum,
+                compressed: rendered,
+                analysis: result,
+                isRetrying: false,
+              }
             : item
         )
       );
@@ -935,7 +1203,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
           userId,
           bookSyncId: targetBookId,
           chapter,
-          pageLabel: `p.${item.pageNumber}`,
+          pageLabel: normalizePageLabel(item.pageLabel ?? `p.${item.pageNumber}`),
           thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
           extractedText: pageAnalysis.extractedText,
           translatedTextZh: pageAnalysis.translatedTextZh ?? "",
@@ -1005,7 +1273,8 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
   };
 
   const handleRetryMathBatchPage = async (subjectType: SubjectType, pageNum: number) => {
-    if (!pdfHandle) return;
+    const existingItem = mathBatchResults.find((item) => item.pageNumber === pageNum);
+    if (!pdfHandle && !existingItem?.compressed) return;
     const courseList = getSubjectCourses(subjectType);
     const courseTitle = courseList.find((c) => c.sync_id === getActiveCourseId(subjectType))?.title;
     setMathBatchResults((prev) =>
@@ -1014,7 +1283,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
       )
     );
     try {
-      const rendered = await pdfHandle.renderPage(pageNum);
+      const rendered = existingItem?.compressed ?? (await pdfHandle!.renderPage(pageNum));
       const result = await analyzeMathLectureViaProxy({
         imageBase64Jpeg: rendered.aiBase64Jpeg,
         courseTitleHint: courseTitle,
@@ -1023,7 +1292,13 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
       setMathBatchResults((prev) =>
         prev.map((item) =>
           item.pageNumber === pageNum
-            ? { pageNumber: pageNum, compressed: rendered, analysis: result, isRetrying: false }
+            ? {
+                ...item,
+                pageNumber: pageNum,
+                compressed: rendered,
+                analysis: result,
+                isRetrying: false,
+              }
             : item
         )
       );
@@ -1068,14 +1343,15 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
 
       for (const item of validItems) {
         const pageAnalysis = item.analysis!;
+        const resolvedLabel = normalizePageLabel(item.pageLabel ?? `p.${item.pageNumber}`);
         const res = await onSaveMathRemote({
           userId,
           courseSyncId: targetCourseId,
           subjectType,
           chapter,
-          pageLabel: `p.${item.pageNumber}`,
+          pageLabel: resolvedLabel,
           thumbnailBlob: item.compressed?.thumbnailBlob ?? null,
-          titleZh: pageAnalysis.titleZh || `${meta.shortTitle}講義 p. ${item.pageNumber}`,
+          titleZh: pageAnalysis.titleZh || `${meta.shortTitle}講義 ${resolvedLabel}`,
           summaryZh: pageAnalysis.summaryZh || "",
           segments: pageAnalysis.segments,
           diagrams: pageAnalysis.diagrams ?? [],
@@ -1349,16 +1625,27 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
     return `開始通訊導論講義批次翻譯 ${rangeSpan}`;
   };
 
+  const screenshotBatchStartLabel = () => {
+    const countText = `全部 ${screenshotQueue.length} 張截圖`;
+    if (dispatchSelection === "AUTO" && !aiClassification) {
+      return `AI 自動判斷科目並批次翻譯${countText}`;
+    }
+    if (effectiveSubject === "ENGLISH") return `開始英文書頁批次解析（${countText}）`;
+    if (effectiveSubject === "MATH") return `開始微積分講義批次翻譯（${countText}）`;
+    return `開始通訊導論講義批次翻譯（${countText}）`;
+  };
+
   return (
     <div>
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept="image/*,application/pdf,.pdf"
         style={{ display: "none" }}
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void handleSelectedFile(file);
+          const files = Array.from(e.target.files ?? []);
+          if (files.length > 0) void handleSelectedFiles(files, true);
           e.target.value = "";
         }}
       />
@@ -1367,19 +1654,31 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
         <div>
           <h2 className="page-title">掃描與翻譯工作台</h2>
           <p className="page-subtitle">
-            先上傳圖片、匯入 PDF 或按 <strong>Ctrl + V</strong> 貼上截圖，再交由{" "}
-            <strong>AI 自動判斷</strong>或手動指定科目翻譯
+            支援多次按 <strong>Ctrl + V</strong> 連貼多張截圖（最多 {MAX_SCREENSHOT_BATCH} 張）、拖拉多圖或匯入 PDF，交由{" "}
+            <strong>AI 自動判斷</strong>或指定科目一次批次翻譯
           </p>
         </div>
         {hasLoadedFile && !isInReview && (
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={isAnalyzing || isClassifying}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Upload size={16} /> 更換圖片／PDF
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={isAnalyzing || isClassifying}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={16} /> {!pdfHandle ? "追加圖片／換 PDF" : "更換圖片／PDF"}
+            </button>
+            {!pdfHandle && screenshotQueue.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={isAnalyzing || isClassifying}
+                onClick={clearScreenshotQueue}
+              >
+                <Trash2 size={16} /> 清空重來
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -1406,8 +1705,9 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
           >
             <div>
               <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
-                英文書頁 PDF 批次解析結果（成功 {englishBatchSuccessCount} /{" "}
-                {englishBatchResults.length} 頁）
+                {pdfHandle
+                  ? `英文書頁 PDF 批次解析結果（成功 ${englishBatchSuccessCount} / ${englishBatchResults.length} 頁）`
+                  : `英文書頁多張截圖批次解析結果（成功 ${englishBatchSuccessCount} / ${englishBatchResults.length} 張）`}
               </div>
               <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
                 點擊頁碼預覽各頁摘要與單字，一鍵儲存時會自動跨頁去重收錄單字
@@ -1445,7 +1745,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                   onClick={() => setActiveEnglishBatchPage(item.pageNumber)}
                 >
                   {item.error ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
-                  p. {item.pageNumber}
+                  {item.pageLabel || `p. ${item.pageNumber}`}
                 </button>
               ))}
             </div>
@@ -1478,7 +1778,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                 <div className="card" style={{ display: "grid", gap: 8 }}>
                   <div className="badge-row">
                     <span className="badge badge-mastered">
-                      p. {activeEnglishBatchItem.pageNumber}
+                      {activeEnglishBatchItem.pageLabel || `p. ${activeEnglishBatchItem.pageNumber}`}
                     </span>
                     <span className="badge badge-new">
                       推薦 {activeEnglishBatchItem.analysis.suggestedVocabulary.length} 個單字
@@ -1873,8 +2173,9 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
               >
                 <div>
                   <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
-                    {CATEGORY_LABELS[subjectType]} PDF 批次範圍翻譯結果（成功{" "}
-                    {mathBatchSuccessCount} / {mathBatchResults.length} 頁）
+                    {pdfHandle
+                      ? `${CATEGORY_LABELS[subjectType]} PDF 批次範圍翻譯結果（成功 ${mathBatchSuccessCount} / ${mathBatchResults.length} 頁）`
+                      : `${CATEGORY_LABELS[subjectType]} 多張截圖批次翻譯結果（成功 ${mathBatchSuccessCount} / ${mathBatchResults.length} 張）`}
                   </div>
                   <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
                     點擊下方頁碼預覽各頁忠實翻譯內容，確認後即可一鍵批次儲存至所選課程
@@ -1914,7 +2215,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                       onClick={() => setActiveMathBatchPage(item.pageNumber)}
                     >
                       {item.error ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
-                      p. {item.pageNumber}
+                      {item.pageLabel || `p. ${item.pageNumber}`}
                     </button>
                   ))}
                 </div>
@@ -1950,7 +2251,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                     <div className="card" style={{ display: "grid", gap: 8 }}>
                       <div className="badge-row">
                         <span className="badge badge-mastered">
-                          p. {activeMathBatchItem.pageNumber}
+                          {activeMathBatchItem.pageLabel || `p. ${activeMathBatchItem.pageNumber}`}
                         </span>
                         <strong style={{ fontSize: "1.05rem", color: "var(--primary)" }}>
                           {activeMathBatchItem.analysis.titleZh ||
@@ -2534,8 +2835,8 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
-              const file = e.dataTransfer.files?.[0];
-              if (file) void handleSelectedFile(file);
+              const files = Array.from(e.dataTransfer.files ?? []);
+              if (files.length > 0) void handleSelectedFiles(files, true);
             }}
           >
             <div
@@ -2547,28 +2848,28 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
               }}
             >
               <Upload size={38} />
-              <FileText size={38} />
+              <Images size={38} />
               <ClipboardPaste size={38} />
             </div>
             <h3 style={{ margin: "16px 0 8px", fontSize: "1.2rem" }}>
-              拖拉圖片或 PDF 至此、點擊選檔，或直接按 Ctrl + V 貼上截圖
+              拖拉多張截圖／PDF 至此、點擊多選檔案，或直接連續按 Ctrl + V 貼上多張截圖
             </h3>
             <p
               style={{
                 margin: "0 auto",
-                maxWidth: 600,
+                maxWidth: 620,
                 fontSize: "0.9rem",
                 color: "var(--text-muted)",
               }}
             >
-              英文書籍、微積分與通訊導論講義皆可在此匯入。瀏覽器本機解析多頁 PDF（支援單頁與最多 20 頁範圍翻譯），下一步再決定交給 AI 自動判斷或指定科目引擎！
+              支援一次貼入或匯入最多 {MAX_SCREENSHOT_BATCH} 張截圖自動順延頁碼批次翻譯，也支援多頁 PDF（單頁／範圍翻譯）。下一步再由 AI 自動判斷或指定英文、微積分、通訊導論引擎！
             </p>
           </div>
         </div>
       ) : (
-        /* ========== 步驟 2：預覽 ＋ 選擇交給哪一科（含 AI 自動判斷） ========== */
+        /* ========== 步驟 2：預覽 ＋ 多截圖佇列 ＋ 選擇交給哪一科（含 AI 自動判斷） ========== */
         <div className="scan-workspace-grid">
-          {/* 左欄：圖片／PDF 預覽 ＋ PDF 單頁／範圍控制 */}
+          {/* 左欄：圖片／PDF 預覽 ＋ 多截圖佇列縮圖列 ／ PDF 單頁與範圍控制 */}
           <div style={{ display: "grid", gap: 16 }}>
             <div
               className={`card ${isDragging ? "dragging" : ""}`}
@@ -2581,8 +2882,8 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
               onDrop={(e) => {
                 e.preventDefault();
                 setIsDragging(false);
-                const file = e.dataTransfer.files?.[0];
-                if (file) void handleSelectedFile(file);
+                const files = Array.from(e.dataTransfer.files ?? []);
+                if (files.length > 0) void handleSelectedFiles(files, true);
               }}
             >
               <div
@@ -2597,12 +2898,23 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                 <div style={{ fontWeight: 700 }}>
                   {pdfHandle
                     ? `PDF 預覽（第 ${pdfPageNumber} / ${pdfHandle.pageCount} 頁）`
-                    : "書頁圖片預覽"}
+                    : isMultiScreenshot
+                      ? `截圖預覽（第 ${activeQueueIndex + 1} / ${screenshotQueue.length} 張・${resolveQueuedPageLabel(pageLabel, activeQueueIndex)}）`
+                      : "書頁圖片預覽"}
                 </div>
                 <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                  可拖曳新檔或按 Ctrl + V 替換
+                  {pdfHandle
+                    ? "可拖曳新檔或按 Ctrl + V 改貼截圖"
+                    : "繼續按 Ctrl + V 或拖曳圖片可連續追加更多截圖"}
                 </span>
               </div>
+
+              {pasteNotice && (
+                <div className="paste-queue-toast">
+                  <ClipboardPaste size={15} />
+                  <span>{pasteNotice}</span>
+                </div>
+              )}
 
               <div className="scan-preview-frame">
                 {isRenderingPdf ? (
@@ -2626,6 +2938,116 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                   />
                 ) : null}
               </div>
+
+              {/* 多張截圖佇列管理列（只要在截圖模式下即顯示，鼓勵直接連貼第二張、第三張） */}
+              {!pdfHandle && screenshotQueue.length > 0 && (
+                <div style={{ display: "grid", gap: 8, paddingTop: 4 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <Images size={16} color="var(--primary)" />
+                      <strong style={{ fontSize: "0.9rem" }}>
+                        截圖佇列（共 {screenshotQueue.length} / {MAX_SCREENSHOT_BATCH} 張）
+                      </strong>
+                    </div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ padding: "5px 10px", fontSize: "0.8rem" }}
+                        disabled={
+                          isAnalyzing ||
+                          isClassifying ||
+                          screenshotQueue.length >= MAX_SCREENSHOT_BATCH
+                        }
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <Plus size={14} /> 追加截圖
+                      </button>
+                      {screenshotQueue.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ padding: "5px 10px", fontSize: "0.8rem" }}
+                          disabled={isAnalyzing || isClassifying}
+                          onClick={clearScreenshotQueue}
+                        >
+                          清空全部
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="screenshot-queue-strip">
+                    {screenshotQueue.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className={`screenshot-thumb-card ${idx === activeQueueIndex ? "active" : ""}`}
+                        onClick={() => setActiveQueueIndex(idx)}
+                      >
+                        <img
+                          src={item.compressed.previewDataUrl}
+                          alt={`截圖 ${idx + 1}`}
+                          className="screenshot-thumb-img"
+                        />
+                        <div className="screenshot-thumb-meta">
+                          <span>#{idx + 1}</span>
+                          <span style={{ color: "var(--primary)" }}>
+                            {resolveQueuedPageLabel(pageLabel, idx)}
+                          </span>
+                        </div>
+                        <div className="screenshot-thumb-actions">
+                          <button
+                            type="button"
+                            className="screenshot-mini-btn"
+                            title="往前移"
+                            disabled={idx === 0 || isAnalyzing || isClassifying}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              moveScreenshot(idx, -1);
+                            }}
+                          >
+                            <ChevronLeft size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="screenshot-mini-btn"
+                            title="往後移"
+                            disabled={
+                              idx === screenshotQueue.length - 1 || isAnalyzing || isClassifying
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              moveScreenshot(idx, 1);
+                            }}
+                          >
+                            <ChevronRight size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="screenshot-mini-btn is-danger"
+                            title="移除此張截圖"
+                            disabled={isAnalyzing || isClassifying}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeScreenshotAt(idx);
+                            }}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {pdfHandle && (
@@ -3205,6 +3627,19 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                       </div>
                     </div>
 
+                    {!isPdfRange && isMultiScreenshot && (
+                      <div className="meta-autofill-hint">
+                        <span>
+                          多截圖順延預覽：將依序自動標記為{" "}
+                          <strong>
+                            {resolveQueuedPageLabel(pageLabel, 0)} ～{" "}
+                            {resolveQueuedPageLabel(pageLabel, screenshotQueue.length - 1)}
+                          </strong>{" "}
+                          （共 {screenshotQueue.length} 張）
+                        </span>
+                      </div>
+                    )}
+
                     {!isPdfRange && effectiveSubject !== null && (
                       <div className="meta-autofill-hint">
                         <span>
@@ -3246,7 +3681,7 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                   >
                     <strong style={{ color: "var(--primary)" }}>
                       [{CATEGORY_LABELS[batchProgress.engine]}] 正在處理第 {batchProgress.current} /{" "}
-                      {batchProgress.total} 頁（PDF 第 {batchProgress.pageNumber} 頁）...
+                      {batchProgress.total} 頁（{batchProgress.sourceLabel}）...
                     </strong>
                     <button
                       type="button"
@@ -3291,6 +3726,29 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
                     </>
                   )}
                 </button>
+              ) : isMultiScreenshot ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={isAnalyzing || isClassifying}
+                  onClick={() => void handleStartBatchAnalyze()}
+                  style={{ padding: "12px 18px" }}
+                >
+                  {isAnalyzing || isClassifying ? (
+                    <>
+                      <div
+                        className="spinner"
+                        style={{ width: 16, height: 16, borderWidth: 2 }}
+                      />
+                      {analyzeStatusText || "正在啟動多截圖批次翻譯..."}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={17} />
+                      {screenshotBatchStartLabel()}
+                    </>
+                  )}
+                </button>
               ) : (
                 <button
                   type="button"
@@ -3329,13 +3787,53 @@ export const UnifiedScanPage: React.FC<UnifiedScanPageProps> = ({
             if (exists) {
               return prev.map((x) =>
                 x.vocab.word.toLowerCase() === v.word.toLowerCase()
-                  ? { ...x, selected: true }
+                  ? { ...x, vocab: v, selected: true }
                   : x
               );
             }
             return [{ id: crypto.randomUUID(), vocab: v, selected: true, fromTap: true }, ...prev];
           });
           setLookupState(null);
+        }}
+        onApplyCustomMeaning={(updatedVocab, previousMeaningZh) => {
+          updateWebLookupCache(updatedVocab, updatedVocab.contextSentence);
+          setVocabItems((prev) => {
+            const exists = prev.some(
+              (x) => x.vocab.word.toLowerCase() === updatedVocab.word.toLowerCase()
+            );
+            if (exists) {
+              return prev.map((x) =>
+                x.vocab.word.toLowerCase() === updatedVocab.word.toLowerCase()
+                  ? { ...x, vocab: updatedVocab, selected: true }
+                  : x
+              );
+            }
+            return [
+              { id: crypto.randomUUID(), vocab: updatedVocab, selected: true, fromTap: true },
+              ...prev,
+            ];
+          });
+          if (
+            englishAnalysis?.translatedTextZh &&
+            previousMeaningZh.trim().length >= 2 &&
+            updatedVocab.meaningZh.trim() &&
+            previousMeaningZh.trim() !== updatedVocab.meaningZh.trim() &&
+            englishAnalysis.translatedTextZh.includes(previousMeaningZh.trim())
+          ) {
+            setEnglishAnalysis((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    translatedTextZh: (prev.translatedTextZh ?? "")
+                      .split(previousMeaningZh.trim())
+                      .join(updatedVocab.meaningZh.trim()),
+                  }
+                : null
+            );
+          }
+          setLookupState((prev) =>
+            prev ? { ...prev, result: updatedVocab, isAlreadySaved: true } : null
+          );
         }}
         onClose={() => {
           lookupSeqRef.current++;

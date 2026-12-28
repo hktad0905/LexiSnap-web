@@ -327,6 +327,24 @@ export async function updateMathLectureMetaRemote(
   if (error) throw new Error(`更新講義章節與頁數失敗：${error.message}`);
 }
 
+export async function updateMathLectureContentRemote(
+  lectureSyncId: string,
+  patch: Partial<
+    Pick<MathLectureRow, "title_zh" | "summary_zh" | "segments_json" | "terms_json">
+  >
+): Promise<number> {
+  const now = Date.now();
+  const { error } = await supabase
+    .from("math_lectures")
+    .update({
+      ...patch,
+      updated_at: now,
+    })
+    .eq("sync_id", lectureSyncId);
+  if (error) throw new Error(`更新講義翻譯與名詞設定失敗：${error.message}`);
+  return now;
+}
+
 export async function softDeleteMathCourseRemote(courseSyncId: string): Promise<void> {
   const now = Date.now();
   await supabase

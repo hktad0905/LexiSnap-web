@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { BookmarkCheck, Volume2, X } from "lucide-react";
+import { CustomTranslationEditor } from "./CustomTranslationEditor";
 import { speakEnglish } from "../lib/tts";
 import { formatDifficultyZh, type SuggestedVocab } from "../types/models";
 
@@ -16,6 +17,10 @@ interface WordLookupDrawerProps {
   state: WebLookupState | null;
   addButtonLabel: string;
   onAddWord: (vocab: SuggestedVocab) => void;
+  onApplyCustomMeaning?: (
+    updatedVocab: SuggestedVocab,
+    previousMeaningZh: string
+  ) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -23,6 +28,7 @@ export const WordLookupDrawer: React.FC<WordLookupDrawerProps> = ({
   state,
   addButtonLabel,
   onAddWord,
+  onApplyCustomMeaning,
   onClose,
 }) => {
   useEffect(() => {
@@ -106,6 +112,20 @@ export const WordLookupDrawer: React.FC<WordLookupDrawerProps> = ({
               <div style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--primary)" }}>
                 {state.result.meaningZh}
               </div>
+              {onApplyCustomMeaning && (
+                <CustomTranslationEditor
+                  englishTerm={displayWord}
+                  currentMeaningZh={state.result.meaningZh}
+                  contextSentence={state.result.contextSentence}
+                  subjectCategory="ENGLISH"
+                  onApply={(finalMeaningZh) =>
+                    onApplyCustomMeaning(
+                      { ...state.result!, meaningZh: finalMeaningZh },
+                      state.result!.meaningZh
+                    )
+                  }
+                />
+              )}
               {state.result.nuanceNote && (
                 <p style={{ margin: 0, fontSize: "0.92rem" }}>{state.result.nuanceNote}</p>
               )}
